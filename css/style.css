@@ -6,7 +6,7 @@
   --line-2: #3a3a3a;
   --text: #ffffff;
   --sub: #a3a3a3;
-  --dim: #6b6b6b;
+  --dim: #8a8a8a;   /* #090909 대비 약 5.8:1 */
   --u: 8px;
   --radius: 2px;
   --t: 150ms;
@@ -245,3 +245,5 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 }
 .answer-input::placeholder { color: var(--dim); font-size: 14px; }
 .eyebrow:lang(ko) { letter-spacing: .08em; }
+.backup-note { display: inline-block; margin-top: calc(var(--u)*2); font-size: 13px; color: var(--text); border-bottom: 1px solid var(--line-2); padding-bottom: 2px; }
+.backup-note:hover { border-bottom-color: var(--text); }

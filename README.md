@@ -22,6 +22,9 @@ CNAME                mjtheking.site
 - 정방향, 역방향, 혼합 출제. 무작위 또는 순서대로
 - 미응답(건너뛰기)은 따로 기록. 중단한 뒤 이어 풀기 가능
 - 결과 화면: +N, 정답률, 누적 기록, 기록 점 그리드, 다시 볼 문제
+- 결과 화면의 "오답만 다시 풀기" (틀린 문제와 미응답만 다시 출제)
+- TEST 오답 선택지는 같은 과목·같은 난이도의 모든 세트에서 뽑음
+- 기록 보호: 저장 공간 유지 요청(navigator.storage.persist), 백업 후 50개 이상 쌓이면 알림
 - RECORD: ATTEMPTS / UNIQUE_WORDS / MASTERED(기준 미확정) 구분, 단어 벽, JSON 백업 내보내기·가져오기
 
 ## 집계 규칙 (임시)
@@ -32,6 +35,7 @@ CNAME                mjtheking.site
 | SKIPPED | 미응답. ATTEMPTS에 포함하지 않음 |
 | UNIQUE_WORDS | 한 번 이상 제출한 서로 다른 단어 수 |
 | MASTERED_WORDS | 미확정 (P1) |
+| QUICK | 1초 미만 제출. ATTEMPTS에 포함하되 따로 표시 (임시 기준) |
 
 모든 풀이 기록에는 출제 당시의 문제·정답·선택지, 세트 데이터 버전, 풀이 시간을 저장합니다.
 

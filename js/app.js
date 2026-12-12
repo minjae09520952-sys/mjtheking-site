@@ -5,6 +5,7 @@
  *  - SKIPPED         : 미응답(건너뛰기) 수. ATTEMPTS와 따로 센다.
  *  - UNIQUE_WORDS    : 한 번 이상 제출한 서로 다른 단어 수
  *  - MASTERED_WORDS  : 판정 기준 미확정 (P1). 표시하지 않는다.
+ *  - QUICK           : 1초 미만 제출. ATTEMPTS에 포함하되 따로 표시한다 (임시 기준).
  *  - 모든 기록에는 출제 당시 문제·정답·데이터 버전을 함께 저장한다.
  */
 (function () {
@@ -32,7 +33,24 @@
     active: load("active", {}),         // setId -> 진행 중 세션
     ui: { subjectFilter: {}, play: null }
   };
-  function persist() { save("records", state.records); save("sessions", state.sessions); save("active", state.active); }
+  function persist() {
+    save("records", state.records); save("sessions", state.sessions); save("active", state.active);
+    requestPersist();
+  }
+  state.backup = load("backup", null);   // { at, count } — 마지막 내보내기 시점
+  var persistAsked = false;
+  function requestPersist() {             // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
+    if (persistAsked || !state.records.length) return; persistAsked = true;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  }
+  var QUICK_MS = 1000;                    // 빠른 풀이 기준 (임시)
+  var BACKUP_NUDGE = 50;                  // 백업 이후 이만큼 쌓이면 알림
+  function sinceBackup() { return lifetime().attempts - (state.backup ? state.backup.count : 0); }
+  function backupNote() {
+    var n = sinceBackup();
+    if (n < BACKUP_NUDGE && !(n > 0 && !state.backup && n >= 20)) return "";
+    return '<a class="backup-note" href="#/record">' + (state.backup ? '마지막 백업 이후 +' + fmt(n) + '개' : '아직 백업하지 않은 기록 ' + fmt(n) + '개') + ' · 백업하기</a>';
+  }
 
   /* ── Utils ───────────────────────────────────────────── */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -55,12 +73,12 @@
   /* ── Stats ───────────────────────────────────────────── */
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
   function lifetime() {
-    var attempts = 0, correct = 0, skipped = 0, uniq = {};
+    var attempts = 0, correct = 0, skipped = 0, quick = 0, uniq = {};
     state.records.forEach(function (r) {
-      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; }
+      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; if (r.quick) quick++; }
       else if (r.result === "skipped") skipped++;
     });
-    return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length };
+    return { attempts: attempts, correct: correct, skipped: skipped, quick: quick, unique: Object.keys(uniq).length };
   }
   function setStats(setId) {
     var n = 0; state.records.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
@@ -89,14 +107,32 @@
     }
     return p;
   }
+  // 오답 선택지: 같은 과목·같은 난이도 전체에서 뽑는다. 부족하면 같은 과목 전체.
+  function distractors(set, w, dir, answer) {
+    function collect(filter) {
+      var seen = {}; seen[norm(answer)] = 1; var out = [];
+      DATA.forEach(function (s) {
+        if (!filter(s)) return;
+        s.words.forEach(function (o) {
+          if (o.id === w.id) return;
+          var v = dir === "F" ? o.meaning : o.term, k = norm(v);
+          if (!seen[k]) { seen[k] = 1; out.push(v); }
+        });
+      });
+      return out;
+    }
+    var pool = collect(function (s) { return s.subject === set.subject && s.level === set.level; });
+    if (pool.length < 3) pool = collect(function (s) { return s.subject === set.subject; });
+    return shuffle(pool).slice(0, 3);
+  }
   function buildQueue(set, opts) {
-    var words = opts.shuffle ? shuffle(set.words) : set.words.slice();
+    var base = opts.wordIds ? set.words.filter(function (w) { return opts.wordIds.indexOf(w.id) >= 0; }) : set.words;
+    var words = opts.shuffle ? shuffle(base) : base.slice();
     return words.map(function (w) {
       var dir = opts.dir === "mix" ? (Math.random() < .5 ? "F" : "R") : opts.dir;
       var p = makeProblem(set, w, dir);
       if (opts.mode === "TEST") {
-        var pool = set.words.filter(function (o) { return o.id !== w.id; }).map(function (o) { return dir === "F" ? o.meaning : o.term; });
-        p.choices = shuffle([p.answer].concat(shuffle(pool).slice(0, 3)));
+        p.choices = shuffle([p.answer].concat(distractors(set, w, dir, p.answer)));
       }
       return p;
     });
@@ -137,6 +173,7 @@
           '<p class="eyebrow">LIFETIME RECORD</p>' +
           '<div class="big-num">' + fmt(L.attempts) + '</div>' +
           '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 서로 다른 단어 ' + fmt(L.unique) + '개' : '') + '</div>' +
+          backupNote() +
         '</section>' +
         '<ul class="menu">' +
           '<li><a href="#/problems"><span class="n">01</span><span class="t">PROBLEMS</span><span class="d">영단어 · 한자</span></a></li>' +
@@ -277,10 +314,11 @@
   }
 
   /* ── Session ─────────────────────────────────────────── */
-  function startSession(set, mode) {
+  function startSession(set, mode, wordIds, retryOf) {
     var s = {
       id: uid("S"), setId: set.id, setVersion: set.version, mode: mode, dir: setOpts.dir, shuffle: setOpts.shuffle,
-      queue: buildQueue(set, { mode: mode, dir: setOpts.dir, shuffle: setOpts.shuffle }),
+      queue: buildQueue(set, { mode: mode, dir: setOpts.dir, shuffle: setOpts.shuffle, wordIds: wordIds }),
+      retryOf: retryOf || null,
       index: 0, recordIds: [], startedAt: new Date().toISOString()
     };
     state.active[set.id] = s; persist();
@@ -295,7 +333,8 @@
       choices: p.choices || null,
       userAnswer: userAnswer, result: result,          // correct | wrong | skipped
       grading: s.mode === "RECALL" ? "self" : "auto",
-      at: new Date().toISOString(), durationMs: ms
+      at: new Date().toISOString(), durationMs: ms,
+      quick: result !== "skipped" && ms < QUICK_MS
     };
     state.records.push(r); s.recordIds.push(r.id);
     s.index++; persist();
@@ -304,7 +343,7 @@
   function finishSession(s) {
     var recs = state.records.filter(function (r) { return r.sessionId === s.id; });
     var summary = {
-      id: s.id, setId: s.setId, mode: s.mode, startedAt: s.startedAt, endedAt: new Date().toISOString(),
+      id: s.id, setId: s.setId, mode: s.mode, retryOf: s.retryOf || null, startedAt: s.startedAt, endedAt: new Date().toISOString(),
       attempts: recs.filter(isAttempt).length,
       correct: recs.filter(function (r) { return r.result === "correct"; }).length,
       skipped: recs.filter(function (r) { return r.result === "skipped"; }).length,
@@ -404,15 +443,16 @@
     var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
     var before = L.attempts - sum.attempts;
+    var quickN = recs.filter(function (r) { return r.quick && isAttempt(r); }).length;
     var isH = sum.setId.indexOf("HNJ") === 0;
 
     app.innerHTML =
       '<div class="wrap narrow">' +
         '<div class="result-head">' +
           '<p class="eyebrow mono-id">' + sum.setId + ' · ' + sum.mode + '</p>' +
-          '<h1 class="h1">SESSION COMPLETE</h1>' +
+          '<h1 class="h1">SESSION COMPLETE</h1>' + (sum.retryOf ? '<p class="sub" style="margin:8px 0 0">오답 다시 풀기</p>' : '') +
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
-          '<div class="sub">새로운 문제 풀이 기록</div>' +
+          '<div class="sub">새로운 문제 풀이 기록' + (quickN ? ' · 그중 1초 미만 ' + quickN + '개' : '') + '</div>' +
         '</div>' +
         '<div class="stats">' +
           '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.total + '</small></div></div>' +
@@ -432,10 +472,19 @@
             return '<div class="r"><span class="' + (isH && r.dir === "F" ? "hanja" : "") + '">' + esc(r.prompt) + '</span><span class="' + (isH && r.dir === "R" ? "hanja" : "") + '">' + esc(r.answer) + '</span>' +
               '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
-        '<div class="btn-row" style="margin-top:40px"><a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a><a class="btn solid" href="#/record">전체 기록 보기</a></div>' +
+        '<div class="btn-row" style="margin-top:40px">' +
+          (wrong.length ? '<button class="btn solid" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
+          '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a><a class="btn" href="#/record">전체 기록 보기</a></div>' +
+        backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +
       '</div>';
     drawGrid($("#grid"), before, sum.attempts);
+    if (wrong.length) $("#retry").onclick = function () {
+      var set = SETS[sum.setId]; if (!set) return;
+      var ids = []; wrong.forEach(function (r) { if (ids.indexOf(r.wordId) < 0) ids.push(r.wordId); });
+      if (state.active[set.id]) { toast("이 세트에 진행 중인 세션이 있습니다. 세트 화면에서 먼저 정리하세요."); return; }
+      startSession(set, sum.mode, ids, sum.id);
+    };
   }
 
   function drawGrid(canvas, oldN, newN) {
@@ -471,7 +520,7 @@
         '<p class="eyebrow">02 · RECORD</p>' +
         '<h1 class="h1">기록</h1>' +
         '<div class="record-stats">' +
-          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수</div></div>' +
+          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수' + (L.quick ? ' · 그중 1초 미만 ' + fmt(L.quick) + '회 (임시 기준)' : '') + '</div></div>' +
           '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
           '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 P1에서 기준을 정한 뒤 표시합니다.</div></div>' +
           '<div><div class="k">SKIPPED · SESSIONS</div><div class="v">' + fmt(L.skipped) + ' <span class="dim">·</span> ' + fmt(state.sessions.length) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
@@ -486,6 +535,7 @@
         '<p class="eyebrow">BACKUP</p>' +
         '<div class="backup">' +
           '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
+          '<p class="sub" style="margin:0">' + (state.backup ? '마지막 백업: ' + new Date(state.backup.at).toLocaleString("ko-KR") + ' · 이후 +' + fmt(sinceBackup()) + '개' : '아직 백업한 적이 없습니다.') + '</p>' +
           '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
         '</div>' +
       '</div>';
@@ -501,6 +551,8 @@
     a.href = URL.createObjectURL(blob);
     a.download = "PLUS_ALPHA_backup_" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + ".json";
     document.body.appendChild(a); a.click(); a.remove();
+    state.backup = { at: new Date().toISOString(), count: lifetime().attempts }; save("backup", state.backup);
+    if (/^#\/record/.test(location.hash)) viewRecord();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
   function importData(file) {
