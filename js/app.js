@@ -1,0 +1,525 @@
+/* PLUS_ALPHA — P0 prototype
+ * 로컬 저장(localStorage) 기반 개인용 버전.
+ * 규칙
+ *  - ATTEMPTS        : 정답 또는 오답으로 판정된 제출 수 (미응답 제외)
+ *  - SKIPPED         : 미응답(건너뛰기) 수. ATTEMPTS와 따로 센다.
+ *  - UNIQUE_WORDS    : 한 번 이상 제출한 서로 다른 단어 수
+ *  - MASTERED_WORDS  : 판정 기준 미확정 (P1). 표시하지 않는다.
+ *  - 모든 기록에는 출제 당시 문제·정답·데이터 버전을 함께 저장한다.
+ */
+(function () {
+  "use strict";
+
+  /* ── Storage ─────────────────────────────────────────── */
+  var NS = "pa.v1.";
+  function load(key, fallback) {
+    try { var v = localStorage.getItem(NS + key); return v ? JSON.parse(v) : fallback; }
+    catch (e) { return fallback; }
+  }
+  var storageOk = true;
+  function save(key, value) {
+    try { localStorage.setItem(NS + key, JSON.stringify(value)); }
+    catch (e) { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다. 백업을 이용하세요."); } }
+  }
+
+  var DATA = (window.PA_DATA || []).slice();
+  var SETS = {}; DATA.forEach(function (s) { SETS[s.id] = s; });
+  var WORDS = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; }); });
+
+  var state = {
+    records: load("records", []),       // 풀이 기록
+    sessions: load("sessions", []),     // 끝난 세션 요약
+    active: load("active", {}),         // setId -> 진행 중 세션
+    ui: { subjectFilter: {}, play: null }
+  };
+  function persist() { save("records", state.records); save("sessions", state.sessions); save("active", state.active); }
+
+  /* ── Utils ───────────────────────────────────────────── */
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+  function uid(prefix) { return prefix + "_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
+  function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function norm(s) { return String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
+  function pct(a, b) { return b ? (a / b * 100).toFixed(1) : "0.0"; }
+  var SUBJECT = { ENG: { name: "ENGLISH", ko: "영단어" }, HNJ: { name: "HANJA", ko: "한자" } };
+  var LEVEL = { A: "초급", B: "중급", C: "고급", D: "확장", E: "확장" };
+
+  var toastTimer;
+  function toast(msg) {
+    var t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
+  }
+
+  /* ── Stats ───────────────────────────────────────────── */
+  function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
+  function lifetime() {
+    var attempts = 0, correct = 0, skipped = 0, uniq = {};
+    state.records.forEach(function (r) {
+      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; }
+      else if (r.result === "skipped") skipped++;
+    });
+    return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length };
+  }
+  function setStats(setId) {
+    var n = 0; state.records.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
+    var done = state.sessions.some(function (s) { return s.setId === setId; });
+    var status = state.active[setId] ? "prog" : done ? "done" : "new";
+    return { attempts: n, status: status, sessions: state.sessions.filter(function (s) { return s.setId === setId; }).length };
+  }
+  var STATUS_LABEL = { "new": "NEW", prog: "IN PROGRESS", done: "DONE" };
+
+  /* ── Problem building ───────────────────────────────── */
+  function makeProblem(set, w, dir) {
+    var isH = set.subject === "HNJ";
+    var accepted = [w.meaning].concat(w.alt || []);
+    var p = {
+      problemId: set.id + "-" + w.id.slice(-6) + "-" + dir,
+      wordId: w.id, dir: dir, isHanja: isH
+    };
+    if (dir === "F") {
+      p.prompt = w.term; p.answer = w.meaning; p.accepted = accepted;
+      p.ask = isH ? "훈과 음을 떠올리세요" : "뜻을 떠올리세요";
+      p.promptKind = isH ? "hanja" : "en"; p.answerKind = "ko";
+    } else {
+      p.prompt = w.meaning; p.answer = w.term; p.accepted = [w.term];
+      p.ask = isH ? "한자를 떠올리세요" : "영단어를 떠올리세요";
+      p.promptKind = "ko"; p.answerKind = isH ? "hanja" : "en";
+    }
+    return p;
+  }
+  function buildQueue(set, opts) {
+    var words = opts.shuffle ? shuffle(set.words) : set.words.slice();
+    return words.map(function (w) {
+      var dir = opts.dir === "mix" ? (Math.random() < .5 ? "F" : "R") : opts.dir;
+      var p = makeProblem(set, w, dir);
+      if (opts.mode === "TEST") {
+        var pool = set.words.filter(function (o) { return o.id !== w.id; }).map(function (o) { return dir === "F" ? o.meaning : o.term; });
+        p.choices = shuffle([p.answer].concat(shuffle(pool).slice(0, 3)));
+      }
+      return p;
+    });
+  }
+
+  /* ── Router ──────────────────────────────────────────── */
+  var app = $("#app");
+  function route() {
+    var h = location.hash.replace(/^#\/?/, "").split("/");
+    document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
+    if (h[0] !== "play") { state.ui.play = null; setKeys(null); }
+    switch (h[0]) {
+      case "problems": h[1] ? viewSetList(h[1].toUpperCase()) : viewSubjects(); break;
+      case "set": viewSet(decodeURIComponent(h[1] || "")); break;
+      case "play": viewPlay(); break;
+      case "result": viewResult(decodeURIComponent(h[1] || "")); break;
+      case "record": viewRecord(); break;
+      default: viewHome();
+    }
+    window.scrollTo(0, 0);
+    app.focus({ preventScroll: true });
+  }
+  window.addEventListener("hashchange", route);
+  // 즉시 화면 전환 (hashchange 비동기 지연 동안 입력이 사라지지 않도록)
+  function go(hash) { if (location.hash !== hash) history.pushState(null, "", hash); route(); }
+
+  /* ── HOME ────────────────────────────────────────────── */
+  function viewHome() {
+    var L = lifetime();
+    app.innerHTML =
+      '<div class="wrap">' +
+        '<section class="hero">' +
+          '<p class="eyebrow">PLUS_ALPHA</p>' +
+          '<h1 class="h1">EFFORT VISIBLE.</h1>' +
+          '<p class="slogan">노력을 보이게.</p>' +
+        '</section>' +
+        '<section class="lifetime" aria-label="누적 기록">' +
+          '<p class="eyebrow">LIFETIME RECORD</p>' +
+          '<div class="big-num">' + fmt(L.attempts) + '</div>' +
+          '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 서로 다른 단어 ' + fmt(L.unique) + '개' : '') + '</div>' +
+        '</section>' +
+        '<ul class="menu">' +
+          '<li><a href="#/problems"><span class="n">01</span><span class="t">PROBLEMS</span><span class="d">영단어 · 한자</span></a></li>' +
+          '<li><a href="#/record"><span class="n">02</span><span class="t">RECORD</span><span class="d">기록 · 백업</span></a></li>' +
+          '<li><span class="later"><span class="n">03</span><span class="t">REGISTER / LOGIN</span><span class="d">추후</span></span></li>' +
+          '<li><span class="later"><span class="n">04</span><span class="t">RANKING</span><span class="d">추후</span></span></li>' +
+          '<li><span class="later"><span class="n">05</span><span class="t">SUPPORT</span><span class="d">추후</span></span></li>' +
+        '</ul>' +
+      '</div>';
+  }
+
+  /* ── PROBLEMS: subject ───────────────────────────────── */
+  function viewSubjects() {
+    function card(code) {
+      var sets = DATA.filter(function (s) { return s.subject === code; });
+      var words = sets.reduce(function (n, s) { return n + s.words.length; }, 0);
+      return '<a class="subject" href="#/problems/' + code.toLowerCase() + '">' +
+        '<div class="code">' + code + '</div>' +
+        '<div class="name">' + SUBJECT[code].name + '</div>' +
+        '<div class="sub">' + SUBJECT[code].ko + ' · 세트 ' + sets.length + ' · ' + words + '개</div></a>';
+    }
+    app.innerHTML =
+      '<div class="wrap">' +
+        '<p class="eyebrow">01 · PROBLEMS</p>' +
+        '<h1 class="h1" style="margin-bottom:40px">과목 선택</h1>' +
+        '<div class="subjects">' + card("ENG") + card("HNJ") + '</div>' +
+      '</div>';
+  }
+
+  /* ── PROBLEMS: set list ──────────────────────────────── */
+  function viewSetList(code) {
+    if (code === "ENGLISH") code = "ENG"; if (code === "HANJA") code = "HNJ";
+    if (!SUBJECT[code]) { location.hash = "#/problems"; return; }
+    var f = state.ui.subjectFilter[code] || (state.ui.subjectFilter[code] = { q: "", level: "ALL", status: "ALL" });
+    var levels = [];
+    DATA.forEach(function (s) { if (s.subject === code && levels.indexOf(s.level) < 0) levels.push(s.level); });
+    levels.sort();
+
+    app.innerHTML =
+      '<div class="wrap">' +
+        '<p class="eyebrow"><a href="#/problems">01 · PROBLEMS</a> / ' + code + '</p>' +
+        '<h1 class="h1">' + SUBJECT[code].name + '</h1>' +
+        '<div class="toolbar">' +
+          '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
+          '<div class="filters" role="group" aria-label="필터">' +
+            ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + LEVEL[l]) + '</button>'; }).join("") +
+            '<span class="sep"></span>' +
+            [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") +
+          '</div>' +
+        '</div>' +
+        '<div class="sets" id="sets"></div>' +
+      '</div>';
+
+    function draw() {
+      var q = norm(f.q);
+      var list = DATA.filter(function (s) {
+        if (s.subject !== code) return false;
+        if (f.level !== "ALL" && s.level !== f.level) return false;
+        if (f.status !== "ALL" && setStats(s.id).status !== f.status) return false;
+        if (!q) return true;
+        if (norm(s.id).indexOf(q) >= 0 || norm(s.title).indexOf(q) >= 0) return true;
+        return s.words.some(function (w) { return norm(w.term).indexOf(q) >= 0 || norm(w.meaning).indexOf(q) >= 0; });
+      });
+      $("#sets").innerHTML = list.length ? list.map(function (s) {
+        var st = setStats(s.id);
+        return '<a class="set-row" href="#/set/' + s.id + '">' +
+          '<span class="mono-id">' + s.id + '</span>' +
+          '<span class="title">' + esc(s.title) + '</span>' +
+          '<span class="meta">' + s.words.length + '개 · 풀이 ' + fmt(st.attempts) + '</span>' +
+          '<span class="status ' + st.status + '">' + STATUS_LABEL[st.status] + '</span></a>';
+      }).join("") : '<div class="empty">조건에 맞는 세트가 없습니다.</div>';
+    }
+    draw();
+    $(".search").addEventListener("input", function (e) { f.q = e.target.value; draw(); });
+    app.querySelectorAll("[data-level]").forEach(function (b) { b.onclick = function () { f.level = b.dataset.level; viewSetList(code); }; });
+    app.querySelectorAll("[data-status]").forEach(function (b) { b.onclick = function () { f.status = b.dataset.status; viewSetList(code); }; });
+  }
+
+  /* ── SET detail ──────────────────────────────────────── */
+  var setOpts = { dir: "F", shuffle: true };
+  function viewSet(id) {
+    var set = SETS[id]; if (!set) { location.hash = "#/problems"; return; }
+    var st = setStats(id), isH = set.subject === "HNJ", act = state.active[id];
+    var dirs = [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]];
+
+    app.innerHTML =
+      '<div class="wrap">' +
+        '<p class="eyebrow"><a href="#/problems/' + set.subject.toLowerCase() + '">' + SUBJECT[set.subject].name + '</a> / ' + LEVEL[set.level] + '</p>' +
+        '<h1 class="h1 mono-id">' + set.id + '</h1>' +
+        '<p class="sub" style="margin-top:8px">' + esc(set.title) + '</p>' +
+        '<div class="kv">' +
+          '<div><div class="k">WORDS</div><div class="v">' + set.words.length + '</div></div>' +
+          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(st.attempts) + '</div></div>' +
+          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(st.sessions) + '</div></div>' +
+        '</div>' +
+        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + act.mode + '</div><div>' + act.index + ' / ' + act.queue.length + ' 에서 멈춤</div></div>' +
+          '<div class="btn-row"><button class="btn" id="discard">처음부터</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
+        '<div class="opts">' +
+          '<div class="row"><span class="lbl">DIRECTION</span>' + dirs.map(function (d) { return '<button class="chip' + (setOpts.dir === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
+          '<div class="row"><span class="lbl">ORDER</span><button class="chip' + (setOpts.shuffle ? ' on' : '') + '" data-shuf="1">무작위</button><button class="chip' + (!setOpts.shuffle ? ' on' : '') + '" data-shuf="0">순서대로</button></div>' +
+        '</div>' +
+        '<div class="modes">' +
+          '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">단어와 뜻을 확인합니다. 기록되지 않습니다.</div></button>' +
+          '<button class="mode" data-mode="RECALL"><div class="t">RECALL</div><div class="d">보지 않고 떠올린 뒤 정답을 확인하고 스스로 채점합니다.</div></button>' +
+          '<button class="mode" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다. 끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
+          '<div class="mode later"><div class="t">REVIEW</div><div class="d">오답·간격 반복 복습 — P1</div></div>' +
+          '<div class="mode later"><div class="t">CREATE</div><div class="d">직접 출제 — P1</div></div>' +
+        '</div>' +
+        '<div id="study"></div>' +
+        '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
+      '</div>';
+
+    app.querySelectorAll("[data-dir]").forEach(function (b) { b.onclick = function () { setOpts.dir = b.dataset.dir; viewSet(id); }; });
+    app.querySelectorAll("[data-shuf]").forEach(function (b) { b.onclick = function () { setOpts.shuffle = b.dataset.shuf === "1"; viewSet(id); }; });
+    app.querySelectorAll("[data-mode]").forEach(function (b) {
+      b.onclick = function () {
+        var mode = b.dataset.mode;
+        if (mode === "STUDY") { drawStudy(set); return; }
+        if (state.active[id] && !confirmReplace()) return;
+        startSession(set, mode);
+      };
+    });
+    if (act) {
+      $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
+      $("#discard").onclick = function () { delete state.active[id]; persist(); viewSet(id); };
+    }
+  }
+  function confirmReplace() {
+    toast("진행 중인 세션이 있습니다. '이어 풀기' 또는 '처음부터'를 먼저 선택하세요.");
+    return false;
+  }
+  function drawStudy(set) {
+    var isH = set.subject === "HNJ";
+    $("#study").innerHTML = '<hr><p class="eyebrow">STUDY</p><div class="wordlist">' + set.words.map(function (w) {
+      return '<div class="w"><div class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</div><div class="mean">' + esc(w.meaning) + (w.alt ? ' <span class="dim">· ' + esc(w.alt.join(", ")) + '</span>' : '') + '</div></div>';
+    }).join("") + '</div>';
+    $("#study").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+
+  /* ── Session ─────────────────────────────────────────── */
+  function startSession(set, mode) {
+    var s = {
+      id: uid("S"), setId: set.id, setVersion: set.version, mode: mode, dir: setOpts.dir, shuffle: setOpts.shuffle,
+      queue: buildQueue(set, { mode: mode, dir: setOpts.dir, shuffle: setOpts.shuffle }),
+      index: 0, recordIds: [], startedAt: new Date().toISOString()
+    };
+    state.active[set.id] = s; persist();
+    state.ui.play = s; go("#/play");
+  }
+
+  function addRecord(s, p, userAnswer, result, ms) {
+    var r = {
+      id: uid("R"), sessionId: s.id, setId: s.setId, dataVersion: s.setVersion, mode: s.mode,
+      problemId: p.problemId, wordId: p.wordId, dir: p.dir,
+      prompt: p.prompt, answer: p.answer,             // 출제 당시 내용 스냅샷
+      choices: p.choices || null,
+      userAnswer: userAnswer, result: result,          // correct | wrong | skipped
+      grading: s.mode === "RECALL" ? "self" : "auto",
+      at: new Date().toISOString(), durationMs: ms
+    };
+    state.records.push(r); s.recordIds.push(r.id);
+    s.index++; persist();
+  }
+
+  function finishSession(s) {
+    var recs = state.records.filter(function (r) { return r.sessionId === s.id; });
+    var summary = {
+      id: s.id, setId: s.setId, mode: s.mode, startedAt: s.startedAt, endedAt: new Date().toISOString(),
+      attempts: recs.filter(isAttempt).length,
+      correct: recs.filter(function (r) { return r.result === "correct"; }).length,
+      skipped: recs.filter(function (r) { return r.result === "skipped"; }).length,
+      total: s.queue.length
+    };
+    state.sessions.push(summary); delete state.active[s.setId]; persist();
+    setKeys(null); go("#/result/" + s.id);
+  }
+
+  /* ── PLAY ────────────────────────────────────────────── */
+  var keyHandler = null;
+  function setKeys(fn) { if (keyHandler) document.removeEventListener("keydown", keyHandler); keyHandler = fn; if (fn) document.addEventListener("keydown", fn); }
+  window.addEventListener("hashchange", function () { if (!/^#\/play/.test(location.hash)) setKeys(null); });
+
+  function viewPlay() {
+    var s = state.ui.play;
+    if (!s) { location.hash = "#/problems"; return; }
+    if (s.index >= s.queue.length) { finishSession(s); return; }
+    var p = s.queue[s.index], t0 = performance.now(), revealed = false;
+
+    app.innerHTML =
+      '<div class="wrap play">' +
+        '<div>' +
+          '<div class="play-head"><span class="mono-id">' + s.setId + ' · ' + s.mode + '</span>' +
+          '<span class="en sub">' + String(s.index + 1).padStart(2, "0") + ' / ' + String(s.queue.length).padStart(2, "0") + '</span></div>' +
+          '<div class="progress"><i style="width:' + (s.index / s.queue.length * 100) + '%"></i></div>' +
+        '</div>' +
+        '<div class="stage" id="stage"></div>' +
+        '<div class="play-foot"><button class="btn" id="quit">중단하고 나가기</button><button class="btn" id="skip">건너뛰기 <span class="key">S</span></button></div>' +
+      '</div>';
+
+    var stage = $("#stage");
+    var promptCls = "prompt " + (p.promptKind === "hanja" ? "hanja" : p.promptKind === "ko" ? "ko" : "en");
+    $("#quit").onclick = function () { setKeys(null); location.hash = "#/set/" + s.setId; };
+    function next() { setKeys(null); viewPlay(); }
+    function elapsed() { return Math.round(performance.now() - t0); }
+    $("#skip").onclick = function () { addRecord(s, p, null, "skipped", elapsed()); next(); };
+
+    if (s.mode === "RECALL") {
+      stage.innerHTML =
+        '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
+        '<div class="ask">' + p.ask + '</div>' +
+        '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="입력은 선택 — 떠올리기만 해도 됩니다" aria-label="답 입력">' +
+        '<div class="btn-row" style="margin-top:24px" id="act"><button class="btn solid" id="reveal">정답 확인 <span class="key">Enter</span></button></div>';
+      var input = $("#ans"); input.focus();
+      var reveal = function () {
+        if (revealed) return; revealed = true;
+        var typed = input.value.trim();
+        var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed); });
+        input.disabled = true;
+        $("#act").outerHTML =
+          '<div class="reveal">' +
+            '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
+            (p.accepted.length > 1 ? '<div class="sub">허용: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답 표기와 일치합니다.' : '입력한 답이 정답 표기와 다릅니다. 의미가 맞다면 맞음을 고르세요.') + '</div>' : '') +
+            '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
+              '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
+              '<button class="btn solid" id="right">맞음 <span class="key">1</span></button>' +
+            '</div>' +
+          '</div>';
+        var ms = elapsed();
+        $("#right").onclick = function () { addRecord(s, p, typed || null, "correct", ms); next(); };
+        $("#wrong").onclick = function () { addRecord(s, p, typed || null, "wrong", ms); next(); };
+        $("#right").focus();
+      };
+      $("#reveal").onclick = reveal;
+      setKeys(function (e) {
+        if (e.isComposing) return;
+        if (!revealed && e.key === "Enter") { e.preventDefault(); reveal(); }
+        else if (revealed && e.key === "1") $("#right").click();
+        else if (revealed && e.key === "2") $("#wrong").click();
+        else if (!revealed && document.activeElement !== input && (e.key === "s" || e.key === "S")) $("#skip").click();
+      });
+    } else { // TEST
+      stage.innerHTML =
+        '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
+        '<div class="ask">' + p.ask + '</div>' +
+        '<div class="choices">' + p.choices.map(function (c, i) {
+          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span></button>';
+        }).join("") + '</div>';
+      var pick = function (i) {
+        var c = p.choices[i]; if (c == null) return;
+        addRecord(s, p, c, c === p.answer ? "correct" : "wrong", elapsed()); next();
+      };
+      app.querySelectorAll(".choice").forEach(function (b) { b.onclick = function () { pick(+b.dataset.i); }; });
+      setKeys(function (e) {
+        if (/^[1-4]$/.test(e.key)) pick(+e.key - 1);
+        else if (e.key === "s" || e.key === "S") $("#skip").click();
+      });
+    }
+  }
+
+  /* ── RESULT ──────────────────────────────────────────── */
+  function viewResult(id) {
+    var sum = state.sessions.filter(function (s) { return s.id === id; })[0];
+    if (!sum) { location.hash = "#/"; return; }
+    var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
+    var wrong = recs.filter(function (r) { return r.result !== "correct"; });
+    var before = L.attempts - sum.attempts;
+    var isH = sum.setId.indexOf("HNJ") === 0;
+
+    app.innerHTML =
+      '<div class="wrap narrow">' +
+        '<div class="result-head">' +
+          '<p class="eyebrow mono-id">' + sum.setId + ' · ' + sum.mode + '</p>' +
+          '<h1 class="h1">SESSION COMPLETE</h1>' +
+          '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
+          '<div class="sub">새로운 문제 풀이 기록</div>' +
+        '</div>' +
+        '<div class="stats">' +
+          '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.total + '</small></div></div>' +
+          '<div><div class="k">ACCURACY</div><div class="v">' + pct(sum.correct, sum.total) + '<small>%</small></div></div>' +
+          '<div><div class="k">SKIPPED</div><div class="v">' + sum.skipped + '</div></div>' +
+        '</div>' +
+        '<div class="lifetime-block">' +
+          '<p class="eyebrow">LIFETIME RECORD</p>' +
+          '<div class="big-num">' + fmt(L.attempts) + '</div>' +
+          '<div class="sub">누적 문제 풀이</div>' +
+          '<canvas class="grid-canvas" id="grid" aria-label="기존 기록 ' + before + '개와 이번 기록 ' + sum.attempts + '개"></canvas>' +
+          '<div class="legend"><span><i style="background:#3a3a3a"></i>기존 ' + fmt(before) + '</span><span><i style="background:#fff"></i>이번 ' + fmt(sum.attempts) + '</span></div>' +
+        '</div>' +
+        (wrong.length ? '<div class="review"><p class="eyebrow">다시 볼 문제 ' + wrong.length + '</p>' +
+          '<div class="r head"><span>QUESTION</span><span>ANSWER</span><span class="c3">YOURS</span></div>' +
+          wrong.map(function (r) {
+            return '<div class="r"><span class="' + (isH && r.dir === "F" ? "hanja" : "") + '">' + esc(r.prompt) + '</span><span class="' + (isH && r.dir === "R" ? "hanja" : "") + '">' + esc(r.answer) + '</span>' +
+              '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
+          }).join("") + '</div>' : '') +
+        '<div class="btn-row" style="margin-top:40px"><a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a><a class="btn solid" href="#/record">전체 기록 보기</a></div>' +
+        '<p class="closing">EFFORT VISIBLE.</p>' +
+      '</div>';
+    drawGrid($("#grid"), before, sum.attempts);
+  }
+
+  function drawGrid(canvas, oldN, newN) {
+    var total = oldN + newN; if (!total) { canvas.style.display = "none"; return; }
+    var dpr = window.devicePixelRatio || 1, W = canvas.clientWidth || 600;
+    var cell = total > 5000 ? 3 : total > 1000 ? 4 : 6, gap = total > 5000 ? 1 : 2, step = cell + gap;
+    var cols = Math.max(1, Math.floor((W + gap) / step)), rows = Math.ceil(total / cols);
+    canvas.width = W * dpr; canvas.height = rows * step * dpr; canvas.style.height = rows * step + "px";
+    var ctx = canvas.getContext("2d"); ctx.scale(dpr, dpr);
+    for (var i = 0; i < total; i++) {
+      ctx.fillStyle = i < oldN ? "#3a3a3a" : "#ffffff";
+      ctx.fillRect((i % cols) * step, Math.floor(i / cols) * step, cell, cell);
+    }
+  }
+
+  /* ── RECORD ──────────────────────────────────────────── */
+  function viewRecord() {
+    var L = lifetime();
+    var seen = {}, order = [];
+    state.records.forEach(function (r) {
+      if (!isAttempt(r)) return;
+      if (!seen[r.wordId]) { seen[r.wordId] = 0; order.push(r.wordId); }
+      seen[r.wordId]++;
+    });
+    function termOf(id) {
+      if (WORDS[id]) return WORDS[id].term;
+      var r = state.records.filter(function (x) { return x.wordId === id; })[0]; // 데이터에서 사라진 단어도 스냅샷으로 복원
+      return r ? (r.dir === "F" ? r.prompt : r.answer) : id;
+    }
+
+    app.innerHTML =
+      '<div class="wrap">' +
+        '<p class="eyebrow">02 · RECORD</p>' +
+        '<h1 class="h1">기록</h1>' +
+        '<div class="record-stats">' +
+          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수</div></div>' +
+          '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
+          '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 P1에서 기준을 정한 뒤 표시합니다.</div></div>' +
+          '<div><div class="k">SKIPPED · SESSIONS</div><div class="v">' + fmt(L.skipped) + ' <span class="dim">·</span> ' + fmt(state.sessions.length) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
+        '</div>' +
+        '<hr>' +
+        '<p class="eyebrow">WORDS · ' + fmt(order.length) + '</p>' +
+        (order.length ? '<div class="wall">' + order.map(function (id) {
+          var t = termOf(id), h = /^HNJ/.test(id);
+          return '<span class="' + (h ? "hanja" : "en") + (seen[id] >= 5 ? " many" : "") + '" title="' + seen[id] + '회">' + esc(t) + '</span>';
+        }).join("") + '</div>' : '<div class="empty">아직 기록이 없습니다.</div>') +
+        '<hr>' +
+        '<p class="eyebrow">BACKUP</p>' +
+        '<div class="backup">' +
+          '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
+          '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
+        '</div>' +
+      '</div>';
+
+    $("#export").onclick = exportData;
+    $("#import").onchange = function (e) { var f = e.target.files[0]; if (f) importData(f); };
+  }
+
+  function exportData() {
+    var payload = { app: "PLUS_ALPHA", schema: 1, exportedAt: new Date().toISOString(), records: state.records, sessions: state.sessions, active: state.active };
+    var blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
+    var a = document.createElement("a"), d = new Date();
+    a.href = URL.createObjectURL(blob);
+    a.download = "PLUS_ALPHA_backup_" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function importData(file) {
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var d = JSON.parse(rd.result);
+        if (d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
+        var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
+        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; });
+        var haveS = {}; state.sessions.forEach(function (s) { haveS[s.id] = 1; });
+        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; });
+        state.records = state.records.concat(addR).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        state.sessions = state.sessions.concat(addS);
+        persist(); toast("기록 " + addR.length + "개를 합쳤습니다. 중복은 제외했습니다."); viewRecord();
+      } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
+    };
+    rd.readAsText(file);
+  }
+
+  route();
+})();

@@ -1,0 +1,45 @@
+# PLUS_ALPHA
+
+EFFORT VISIBLE. 노력을 보이게.
+
+개인용 P0 프로토타입입니다. 정적 사이트(HTML/CSS/JS)이고 GitHub Pages로 배포하며, 기록은 브라우저 localStorage에 저장합니다.
+
+## 구조
+
+```
+index.html
+css/style.css
+js/app.js            학습 엔진 · 화면 (영단어/한자 공통)
+js/data/english.js   ENG 세트 데이터
+js/data/hanja.js     HNJ 세트 데이터
+CNAME                mjtheking.site
+```
+
+## 구현된 것 (P0)
+
+- HOME, PROBLEMS(ENGLISH / HANJA), 세트 목록, 검색(ID·제목·단어), 난이도·진행 상태 필터
+- 모드: STUDY(기록 없음), RECALL(떠올린 뒤 자기 채점), TEST(4지선다, 끝난 뒤 채점)
+- 정방향, 역방향, 혼합 출제. 무작위 또는 순서대로
+- 미응답(건너뛰기)은 따로 기록. 중단한 뒤 이어 풀기 가능
+- 결과 화면: +N, 정답률, 누적 기록, 기록 점 그리드, 다시 볼 문제
+- RECORD: ATTEMPTS / UNIQUE_WORDS / MASTERED(기준 미확정) 구분, 단어 벽, JSON 백업 내보내기·가져오기
+
+## 집계 규칙 (임시)
+
+| 항목 | 정의 |
+|---|---|
+| ATTEMPTS | 정답 또는 오답으로 판정된 제출 수 |
+| SKIPPED | 미응답. ATTEMPTS에 포함하지 않음 |
+| UNIQUE_WORDS | 한 번 이상 제출한 서로 다른 단어 수 |
+| MASTERED_WORDS | 미확정 (P1) |
+
+모든 풀이 기록에는 출제 당시의 문제·정답·선택지, 세트 데이터 버전, 풀이 시간을 저장합니다.
+
+## 데이터
+
+현재 세트는 엔진을 검증하려고 PLUS_ALPHA가 직접 작성한 샘플입니다. 공식 데이터셋과 라이선스는 아직 정하지 않았습니다.
+세트 형식은 `js/data/*.js`를 따르고, 내용을 고치면 `version`을 올립니다.
+
+## 미구현 (P1 이후)
+
+REVIEW(간격 반복), CREATE, 숙달 판정, 자동 주관식 채점, 실물 기록 PDF, 계정·랭킹
