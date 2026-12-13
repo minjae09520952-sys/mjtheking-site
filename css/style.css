@@ -284,3 +284,22 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
   }
   .play-foot .btn { flex: 1; }
 }
+
+/* ── RECALL 입력 (터치) ───────────────── */
+.input-wrap { width: min(480px, 100%); display: flex; align-items: flex-end; gap: var(--u); margin-top: calc(var(--u)*4); }
+.input-wrap[hidden] { display: none; }
+.input-wrap .answer-input { margin-top: 0; flex: 1; width: auto; min-width: 0; font-size: 20px; }
+.input-off { flex: none; min-height: 44px; padding: 0 var(--u); background: none; border: 0; color: var(--sub); font-size: 13px; cursor: pointer; }
+.linklike[hidden] { display: none; }
+
+/* 키보드가 열렸을 때: 헤더·하단 버튼을 접고, 보이는 영역 안에 문제→입력→정답 확인을 모은다 */
+html.kb-open .top { display: none; }
+html.kb-open .play { min-height: 0; height: var(--vvh, 100dvh); padding-top: calc(var(--u)*1.5); overflow: hidden; }
+html.kb-open .play-foot { padding-top: 6px; padding-bottom: 6px; }
+html.kb-open .play-foot .btn { min-height: 40px; font-size: 13px; }
+html.kb-open .stage { justify-content: flex-start; padding: calc(var(--u)*2) 0 0; }
+html.kb-open .prompt { font-size: clamp(28px, 8vw, 40px); }
+html.kb-open .prompt.hanja { font-size: clamp(52px, 15vw, 72px); }
+html.kb-open .ask { margin-top: var(--u); }
+html.kb-open .input-wrap { margin-top: calc(var(--u)*2.5); }
+html.kb-open #act { margin-top: calc(var(--u)*2) !important; padding-top: 0; }

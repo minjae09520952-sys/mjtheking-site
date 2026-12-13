@@ -57,6 +57,19 @@
   document.documentElement.classList.toggle("touch", !!TOUCH);
   var REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  /* 화면 키보드가 떠도 문제·입력·정답 확인이 보이도록: 보이는 영역 높이를 CSS 변수로 넘기고 kb-open 클래스로 압축 배치 */
+  var vv = window.visualViewport;
+  function syncViewport() {
+    if (vv) document.documentElement.style.setProperty("--vvh", vv.height + "px");
+    if (document.documentElement.classList.contains("kb-open")) window.scrollTo(0, 0);
+  }
+  if (vv) { vv.addEventListener("resize", syncViewport); vv.addEventListener("scroll", syncViewport); }
+  function bindKeyboardView(input) {
+    input.addEventListener("focus", function () { document.documentElement.classList.add("kb-open"); syncViewport(); setTimeout(syncViewport, 300); });
+    input.addEventListener("blur", function () { document.documentElement.classList.remove("kb-open"); syncViewport(); });
+  }
+  window.addEventListener("hashchange", function () { document.documentElement.classList.remove("kb-open"); });
+
   /* ── Utils ───────────────────────────────────────────── */
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -413,20 +426,40 @@
     $("#skip").onclick = function () { if (busy) return; busy = true; addRecord(s, p, null, "skipped", elapsed()); next(); };
 
     if (s.mode === "RECALL") {
+      // 터치 기기의 입력 모드: 한 번 켜면 끌 때까지 유지 (정답 확인은 끄지 않음)
+      var typing = !TOUCH || !!state.prefs.recallTyping;
       stage.innerHTML =
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + p.ask + '</div>' +
-        '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="입력은 선택 — 떠올리기만 해도 됩니다" aria-label="답 입력"' + (TOUCH ? ' hidden' : '') + '>' +
-        (TOUCH ? '<button class="linklike" id="typeit">직접 입력하기</button>' : '') +
+        '<div class="input-wrap" id="iw"' + (typing ? '' : ' hidden') + '>' +
+          '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? '답 입력' : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
+          (TOUCH ? '<button class="input-off" id="typeoff" aria-label="입력 끄기">입력 끄기</button>' : '') +
+        '</div>' +
+        (TOUCH ? '<button class="linklike" id="typeit"' + (typing ? ' hidden' : '') + '>직접 입력하기</button>' : '') +
         '<div class="btn-row" style="margin-top:24px" id="act"><button class="btn solid" id="reveal">정답 확인 <span class="key">Enter</span></button></div>';
       var input = $("#ans");
-      if (!TOUCH) input.focus();
-      else $("#typeit").onclick = function () { input.hidden = false; this.remove(); input.focus(); };
+      var setTyping = function (on) {
+        state.prefs.recallTyping = on; save("prefs", state.prefs);
+        $("#iw").hidden = !on; $("#typeit").hidden = on;
+        if (on) input.focus(); else { input.value = ""; input.blur(); }
+      };
+      if (TOUCH) {
+        $("#typeit").onclick = function () { setTyping(true); };
+        $("#typeoff").onclick = function () { setTyping(false); };
+        bindKeyboardView(input);
+        // 키보드가 열린 채로 누를 때 입력창 포커스가 먼저 풀려 화면이 바뀌고 탭이 빗나가지 않도록
+        ["#typeoff", "#reveal", "#skip", "#quit"].forEach(function (sel) {
+          var el = $(sel);
+          el.addEventListener("pointerdown", function (e) { if (document.activeElement === input) e.preventDefault(); });
+          el.addEventListener("mousedown", function (e) { if (document.activeElement === input) e.preventDefault(); });
+        });
+      }
+      if (typing) input.focus();
       var reveal = function () {
         if (revealed) return; revealed = true;
         var typed = input.value.trim();
         var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed); });
-        input.disabled = true; var tb = $("#typeit"); if (tb) tb.remove();
+        input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
         $("#act").outerHTML =
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
