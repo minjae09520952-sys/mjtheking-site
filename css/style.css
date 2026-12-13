@@ -18,7 +18,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--text);
+  overflow-x: clip; margin: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--text);
   font-family: var(--font); font-size: 16px; line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1;
@@ -155,11 +155,11 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 .wordlist .mean { color: var(--sub); align-self: center; }
 
 /* ── Play ─────────────────────────────── */
-.play { min-height: calc(100vh - 80px); display: grid; grid-template-rows: auto 1fr auto; }
+.play { min-height: calc(100vh - 80px); display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
 .play-head { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--u)*2); }
 .progress { height: 1px; background: var(--line); margin: calc(var(--u)*2) 0 0; }
 .progress > i { display: block; height: 1px; background: var(--text); transition: width var(--t); }
-.stage { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: calc(var(--u)*6) 0; }
+.stage { min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: calc(var(--u)*6) 0; }
 .prompt { font-size: clamp(40px, 9vw, 64px); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; word-break: keep-all; }
 .prompt.hanja { font-size: clamp(72px, 18vw, 128px); font-weight: 500; }
 .prompt.ko { font-size: clamp(32px, 7vw, 52px); }
@@ -303,3 +303,8 @@ html.kb-open .prompt.hanja { font-size: clamp(52px, 15vw, 72px); }
 html.kb-open .ask { margin-top: var(--u); }
 html.kb-open .input-wrap { margin-top: calc(var(--u)*2.5); }
 html.kb-open #act { margin-top: calc(var(--u)*2) !important; padding-top: 0; }
+
+.stage > * { max-width: 100%; }
+.prompt { overflow-wrap: anywhere; }
+.play-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.play-head > span:last-child { flex: none; }

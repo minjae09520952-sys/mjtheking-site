@@ -58,15 +58,23 @@
   var REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* 화면 키보드가 떠도 문제·입력·정답 확인이 보이도록: 보이는 영역 높이를 CSS 변수로 넘기고 kb-open 클래스로 압축 배치 */
-  var vv = window.visualViewport;
+  var vv = window.visualViewport, kbInput = null, baseH = vv ? vv.height : window.innerHeight;
   function syncViewport() {
-    if (vv) document.documentElement.style.setProperty("--vvh", vv.height + "px");
-    if (document.documentElement.classList.contains("kb-open")) window.scrollTo(0, 0);
+    var root = document.documentElement;
+    if (!vv) { root.classList.toggle("kb-open", !!kbInput && document.activeElement === kbInput); return; }
+    if (vv.scale <= 1.01) baseH = Math.max(baseH, vv.height);
+    // 키보드가 실제로 떠 있을 때만 압축: 입력창에 포커스가 있고, 보이는 높이가 확 줄어든 경우.
+    // (안드로이드 뒤로가기로 키보드만 내리면 포커스가 남아 있으므로 포커스만으로 판단하지 않는다)
+    var open = !!kbInput && document.activeElement === kbInput && vv.height < baseH - 120;
+    root.classList.toggle("kb-open", open);
+    if (open) { root.style.setProperty("--vvh", vv.height + "px"); window.scrollTo(0, 0); }
   }
-  if (vv) { vv.addEventListener("resize", syncViewport); vv.addEventListener("scroll", syncViewport); }
+  if (vv) vv.addEventListener("resize", syncViewport);
+  window.addEventListener("orientationchange", function () { baseH = 0; setTimeout(function () { baseH = vv ? vv.height : 0; syncViewport(); }, 400); });
   function bindKeyboardView(input) {
-    input.addEventListener("focus", function () { document.documentElement.classList.add("kb-open"); syncViewport(); setTimeout(syncViewport, 300); });
-    input.addEventListener("blur", function () { document.documentElement.classList.remove("kb-open"); syncViewport(); });
+    kbInput = input;
+    input.addEventListener("focus", function () { syncViewport(); setTimeout(syncViewport, 250); setTimeout(syncViewport, 600); });
+    input.addEventListener("blur", function () { syncViewport(); });
   }
   window.addEventListener("hashchange", function () { document.documentElement.classList.remove("kb-open"); });
 
