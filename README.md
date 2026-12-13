@@ -13,6 +13,7 @@ js/app.js            학습 엔진 · 화면 (영단어/한자 공통)
 js/data/english.js   ENG 세트 데이터
 js/data/hanja.js     HNJ 세트 데이터
 CNAME                mjtheking.site
+assets/brand/        선택된 로고(04 VOLUME) SVG
 ```
 
 ## 구현된 것 (P0)
@@ -41,7 +42,7 @@ CNAME                mjtheking.site
 
 ## 데이터
 
-현재 세트는 엔진을 검증하려고 PLUS_ALPHA가 직접 작성한 샘플입니다. 공식 데이터셋과 라이선스는 아직 정하지 않았습니다.
+현재 세트는 PLUS_ALPHA가 직접 작성했습니다. 영단어 12세트 120개(A 6, B 4, C 2), 한자 8세트 80자(A = 8급 50자 전체, B = 7급 일부)입니다. 급수와 난이도의 대응은 임시 기준입니다. 공식 데이터셋과 라이선스는 아직 정하지 않았습니다.
 세트 형식은 `js/data/*.js`를 따르고, 내용을 고치면 `version`을 올립니다.
 
 ## 미구현 (P1 이후)
