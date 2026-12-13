@@ -21,7 +21,7 @@
   var storageOk = true;
   function save(key, value) {
     try { localStorage.setItem(NS + key, JSON.stringify(value)); }
-    catch (e) { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다. 백업을 이용하세요."); } }
+    catch (e) { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다.\n백업을 이용하세요."); } }
   }
 
   var DATA = (window.PA_DATA || []).slice();
@@ -94,6 +94,45 @@
     t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
   }
+
+  /* 확인 창: lines = 한 줄에 한 문장. note = 보조 설명(\n으로 줄바꿈). */
+  var askClose = null;
+  function ask(o) {
+    if (askClose) askClose(false);
+    var prev = document.activeElement;
+    var wrap = document.createElement("div");
+    wrap.className = "ask-backdrop";
+    wrap.innerHTML =
+      '<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="ask-t">' +
+        '<p class="ask-t" id="ask-t">' + o.lines.map(esc).join("<br>") + '</p>' +
+        (o.note ? '<p class="ask-note">' + esc(o.note).replace(/\n/g, "<br>") + '</p>' : '') +
+        '<div class="ask-btns"><button class="btn" data-a="0">' + esc(o.cancel || "취소") + '</button>' +
+        '<button class="btn solid" data-a="1">' + esc(o.confirm || "확인") + '</button></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    var done = function (yes) {
+      if (!wrap.parentNode) return;
+      wrap.remove(); document.removeEventListener("keydown", onKey, true); askClose = null;
+      if (prev && prev.focus) try { prev.focus({ preventScroll: true }); } catch (e) {}
+      if (yes && o.onConfirm) o.onConfirm();
+    };
+    var onKey = function (e) {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === "Tab") { // 창 안에서만 포커스 이동
+        var bs = wrap.querySelectorAll("button"), f = bs[0], l = bs[bs.length - 1];
+        if (e.shiftKey && document.activeElement === f) { e.preventDefault(); l.focus(); }
+        else if (!e.shiftKey && document.activeElement === l) { e.preventDefault(); f.focus(); }
+      } else e.stopPropagation();
+    };
+    document.addEventListener("keydown", onKey, true);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap) return done(false);
+      var a = e.target.closest("[data-a]"); if (a) done(a.dataset.a === "1");
+    });
+    askClose = done;
+    wrap.querySelector('[data-a="1"]').focus();
+  }
+  window.addEventListener("hashchange", function () { if (askClose) askClose(false); });
 
   /* ── Stats ───────────────────────────────────────────── */
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
@@ -324,9 +363,9 @@
           '<div class="row"><span class="lbl">ORDER</span><button class="chip' + (setOpts.shuffle ? ' on' : '') + '" data-shuf="1">무작위</button><button class="chip' + (!setOpts.shuffle ? ' on' : '') + '" data-shuf="0">순서대로</button></div>' +
         '</div>' +
         '<div class="modes">' +
-          '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">단어와 뜻을 확인합니다. 기록되지 않습니다.</div></button>' +
+          '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">단어와 뜻을 확인합니다.<br>기록되지 않습니다.</div></button>' +
           '<button class="mode" data-mode="RECALL"><div class="t">RECALL</div><div class="d">보지 않고 떠올린 뒤 정답을 확인하고 스스로 채점합니다.</div></button>' +
-          '<button class="mode" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다. 끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
+          '<button class="mode" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다입니다.<br>끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
           '<div class="mode later"><div class="t">REVIEW</div><div class="d">오답·간격 반복 복습 — P1</div></div>' +
           '<div class="mode later"><div class="t">CREATE</div><div class="d">직접 출제 — P1</div></div>' +
         '</div>' +
@@ -340,7 +379,17 @@
       b.onclick = function () {
         var mode = b.dataset.mode;
         if (mode === "STUDY") { drawStudy(set); return; }
-        if (state.active[id] && !confirmReplace()) return;
+        var cur = state.active[id];
+        if (cur) {
+          var doneN = cur.index, left = cur.queue.length - cur.index;
+          ask({
+            lines: ["진행 중인 " + cur.mode + " 세션이 있습니다.", mode === cur.mode ? "처음부터 새로 시작할까요?" : mode + "로 이동할까요?"],
+            note: "지금까지 푼 " + doneN + "문제는 기록에 남습니다.\n남은 " + left + "문제는 이어서 풀 수 없게 됩니다.",
+            confirm: mode === cur.mode ? "새로 시작" : "이동",
+            onConfirm: function () { delete state.active[id]; persist(); startSession(set, mode); }
+          });
+          return;
+        }
         startSession(set, mode);
       };
     });
@@ -348,10 +397,6 @@
       $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
       $("#discard").onclick = function () { delete state.active[id]; persist(); viewSet(id); };
     }
-  }
-  function confirmReplace() {
-    toast("진행 중인 세션이 있습니다. '이어 풀기' 또는 '처음부터'를 먼저 선택하세요.");
-    return false;
   }
   function drawStudy(set) {
     var isH = set.subject === "HNJ";
@@ -472,7 +517,7 @@
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
             (p.accepted.length > 1 ? '<div class="sub">허용: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
-            (typed ? '<div class="match">' + (match ? '입력한 답이 정답 표기와 일치합니다.' : '입력한 답이 정답 표기와 다릅니다. 의미가 맞다면 맞음을 고르세요.') + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답 표기와 일치합니다.' : '입력한 답이 정답 표기와 다릅니다.<br>의미가 맞다면 맞음을 고르세요.') + '</div>' : '') +
             '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
               '<button class="btn solid" id="right">맞음 <span class="key">1</span></button>' +
@@ -563,7 +608,16 @@
     if (wrong.length) $("#retry").onclick = function () {
       var set = SETS[sum.setId]; if (!set) return;
       var ids = []; wrong.forEach(function (r) { if (ids.indexOf(r.wordId) < 0) ids.push(r.wordId); });
-      if (state.active[set.id]) { toast("이 세트에 진행 중인 세션이 있습니다. 세트 화면에서 먼저 정리하세요."); return; }
+      var cur = state.active[set.id];
+      if (cur) {
+        ask({
+          lines: ["이 세트에 진행 중인 " + cur.mode + " 세션이 있습니다.", "오답 다시 풀기로 이동할까요?"],
+          note: "지금까지 푼 " + cur.index + "문제는 기록에 남습니다.\n남은 " + (cur.queue.length - cur.index) + "문제는 이어서 풀 수 없게 됩니다.",
+          confirm: "이동",
+          onConfirm: function () { delete state.active[set.id]; persist(); startSession(set, sum.mode, ids, sum.id); }
+        });
+        return;
+      }
       startSession(set, sum.mode, ids, sum.id);
     };
   }
@@ -615,7 +669,7 @@
         '<hr>' +
         '<p class="eyebrow">BACKUP</p>' +
         '<div class="backup">' +
-          '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다. 브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
+          '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다.<br>브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
           '<p class="sub" style="margin:0">' + (state.backup ? '마지막 백업: ' + new Date(state.backup.at).toLocaleString("ko-KR") + ' · 이후 +' + fmt(sinceBackup()) + '개' : '아직 백업한 적이 없습니다.') + '</p>' +
           '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
         '</div>' +
@@ -648,7 +702,7 @@
         var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; });
         state.records = state.records.concat(addR).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
         state.sessions = state.sessions.concat(addS);
-        persist(); toast("기록 " + addR.length + "개를 합쳤습니다. 중복은 제외했습니다."); viewRecord();
+        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복은 제외했습니다."); viewRecord();
       } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
     };
     rd.readAsText(file);

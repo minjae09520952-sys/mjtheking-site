@@ -18,6 +18,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
+  word-break: keep-all; overflow-wrap: break-word;
   overflow-x: clip; margin: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--text);
   font-family: var(--font); font-size: 16px; line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -219,6 +220,7 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 .backup { display: grid; gap: calc(var(--u)*2); }
 
 .toast {
+  white-space: pre-line; text-align: center; max-width: calc(100vw - 40px); width: max-content; line-height: 1.5;
   position: fixed; left: 50%; bottom: calc(var(--u)*3); transform: translateX(-50%);
   background: var(--text); color: #000; padding: var(--u) calc(var(--u)*2); font-size: 14px; border-radius: var(--radius);
   opacity: 0; transition: opacity var(--t); pointer-events: none;
@@ -308,3 +310,20 @@ html.kb-open #act { margin-top: calc(var(--u)*2) !important; padding-top: 0; }
 .prompt { overflow-wrap: anywhere; }
 .play-head > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .play-head > span:last-child { flex: none; }
+
+/* ── 줄바꿈: 단어(띄어쓰기) 단위로, 문장은 가능하면 한 줄씩 ── */
+.h1, .h2, .ask-t, .prompt { text-wrap: balance; }
+p, .sub, .note, .d, .ask-note, .match, .stat-note { text-wrap: pretty; }
+.mono-id, .set-row .mono-id { overflow-wrap: anywhere; }
+
+/* ── 확인 창 ───────────────────────────── */
+.ask-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: calc(var(--u)*2.5); }
+.ask-box { width: min(420px, 100%); background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius); padding: calc(var(--u)*3); }
+.ask-t { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.55; }
+.ask-note { margin: calc(var(--u)*1.5) 0 0; font-size: 14px; color: var(--sub); line-height: 1.6; }
+.ask-btns { display: flex; gap: var(--u); margin-top: calc(var(--u)*3); }
+.ask-btns .btn { flex: 1; min-height: 48px; }
+@media (max-width: 640px) {
+  .ask-backdrop { align-items: flex-end; padding: 0; }
+  .ask-box { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; padding: calc(var(--u)*3) calc(var(--u)*2.5) calc(var(--u)*3 + env(safe-area-inset-bottom)); }
+}
