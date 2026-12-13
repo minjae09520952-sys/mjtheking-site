@@ -5,7 +5,8 @@
  *  - SKIPPED         : 미응답(건너뛰기) 수. ATTEMPTS와 따로 센다.
  *  - UNIQUE_WORDS    : 한 번 이상 제출한 서로 다른 단어 수
  *  - MASTERED_WORDS  : 판정 기준 미확정 (P1). 표시하지 않는다.
- *  - QUICK           : 1초 미만 제출. ATTEMPTS에 포함하되 따로 표시한다 (임시 기준).
+ *  - SPEED           : 세션 속도 점수 0~100. 정답마다 응답 시간으로 0~100점(1.5초 이하 100, 10초 이상 0),
+ *                      합계를 '제출한 문제 수'(미응답 제외)로 나눈다. 오답은 0점이라 찍으면 손해, 미응답은 영향 없음.
  *  - 모든 기록에는 출제 당시 문제·정답·데이터 버전을 함께 저장한다.
  */
 (function () {
@@ -43,7 +44,6 @@
     if (persistAsked || !state.records.length) return; persistAsked = true;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   }
-  var QUICK_MS = 1000;                    // 빠른 풀이 기준 (임시)
   var BACKUP_NUDGE = 50;                  // 백업 이후 이만큼 쌓이면 알림
   function sinceBackup() { return lifetime().attempts - (state.backup ? state.backup.count : 0); }
   function backupNote() {
@@ -52,6 +52,11 @@
     return '<a class="backup-note" href="#/record">' + (state.backup ? '마지막 백업 이후 +' + fmt(n) + '개' : '아직 백업하지 않은 기록 ' + fmt(n) + '개') + ' · 백업하기</a>';
   }
 
+  /* ── Device ──────────────────────────────────────────── */
+  var TOUCH = window.matchMedia && matchMedia("(pointer: coarse)").matches;
+  document.documentElement.classList.toggle("touch", !!TOUCH);
+  var REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   /* ── Utils ───────────────────────────────────────────── */
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -59,7 +64,6 @@
   function uid(prefix) { return prefix + "_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function norm(s) { return String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
-  function pct(a, b) { return b ? (a / b * 100).toFixed(1) : "0.0"; }
   var SUBJECT = { ENG: { name: "ENGLISH", ko: "영단어" }, HNJ: { name: "HANJA", ko: "한자" } };
   var LEVEL = { A: "초급", B: "중급", C: "고급", D: "확장", E: "확장" };
 
@@ -73,12 +77,12 @@
   /* ── Stats ───────────────────────────────────────────── */
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
   function lifetime() {
-    var attempts = 0, correct = 0, skipped = 0, quick = 0, uniq = {};
+    var attempts = 0, correct = 0, skipped = 0, uniq = {};
     state.records.forEach(function (r) {
-      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; if (r.quick) quick++; }
+      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; }
       else if (r.result === "skipped") skipped++;
     });
-    return { attempts: attempts, correct: correct, skipped: skipped, quick: quick, unique: Object.keys(uniq).length };
+    return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length };
   }
   function setStats(setId) {
     var n = 0; state.records.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
@@ -87,6 +91,22 @@
     return { attempts: n, status: status, sessions: state.sessions.filter(function (s) { return s.setId === setId; }).length };
   }
   var STATUS_LABEL = { "new": "NEW", prog: "IN PROGRESS", done: "DONE" };
+
+  /* ── Speed ───────────────────────────────────────────── */
+  var SPEED_FULL_MS = 1500, SPEED_ZERO_MS = 10000;
+  function speedPoints(ms) {
+    if (ms == null) return 0;
+    if (ms <= SPEED_FULL_MS) return 100;
+    if (ms >= SPEED_ZERO_MS) return 0;
+    return 100 * (SPEED_ZERO_MS - ms) / (SPEED_ZERO_MS - SPEED_FULL_MS);
+  }
+  function speedOf(recs) {
+    var answered = recs.filter(isAttempt), correct = answered.filter(function (r) { return r.result === "correct"; });
+    if (!answered.length) return { score: null, avgMs: null };
+    var pts = correct.reduce(function (a, r) { return a + speedPoints(r.durationMs); }, 0);
+    var avg = correct.length ? correct.reduce(function (a, r) { return a + (r.durationMs || 0); }, 0) / correct.length : null;
+    return { score: Math.round(pts / answered.length), avgMs: avg };
+  }
 
   /* ── Problem building ───────────────────────────────── */
   function makeProblem(set, w, dir) {
@@ -253,7 +273,14 @@
   }
 
   /* ── SET detail ──────────────────────────────────────── */
-  var setOpts = { dir: "F", shuffle: true };
+  // 출제 설정: 기본은 기억함. 추후 SETTINGS에서 remember를 끌 수 있게 한다.
+  var DEFAULT_OPTS = { dir: "F", shuffle: true };
+  state.prefs = load("prefs", { rememberOpts: true, dir: DEFAULT_OPTS.dir, shuffle: DEFAULT_OPTS.shuffle });
+  var setOpts = state.prefs.rememberOpts ? { dir: state.prefs.dir || "F", shuffle: state.prefs.shuffle !== false } : { dir: DEFAULT_OPTS.dir, shuffle: DEFAULT_OPTS.shuffle };
+  function saveOpts() {
+    if (!state.prefs.rememberOpts) return;
+    state.prefs.dir = setOpts.dir; state.prefs.shuffle = setOpts.shuffle; save("prefs", state.prefs);
+  }
   function viewSet(id) {
     var set = SETS[id]; if (!set) { location.hash = "#/problems"; return; }
     var st = setStats(id), isH = set.subject === "HNJ", act = state.active[id];
@@ -286,8 +313,8 @@
         '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
       '</div>';
 
-    app.querySelectorAll("[data-dir]").forEach(function (b) { b.onclick = function () { setOpts.dir = b.dataset.dir; viewSet(id); }; });
-    app.querySelectorAll("[data-shuf]").forEach(function (b) { b.onclick = function () { setOpts.shuffle = b.dataset.shuf === "1"; viewSet(id); }; });
+    app.querySelectorAll("[data-dir]").forEach(function (b) { b.onclick = function () { setOpts.dir = b.dataset.dir; saveOpts(); viewSet(id); }; });
+    app.querySelectorAll("[data-shuf]").forEach(function (b) { b.onclick = function () { setOpts.shuffle = b.dataset.shuf === "1"; saveOpts(); viewSet(id); }; });
     app.querySelectorAll("[data-mode]").forEach(function (b) {
       b.onclick = function () {
         var mode = b.dataset.mode;
@@ -333,8 +360,7 @@
       choices: p.choices || null,
       userAnswer: userAnswer, result: result,          // correct | wrong | skipped
       grading: s.mode === "RECALL" ? "self" : "auto",
-      at: new Date().toISOString(), durationMs: ms,
-      quick: result !== "skipped" && ms < QUICK_MS
+      at: new Date().toISOString(), durationMs: ms
     };
     state.records.push(r); s.recordIds.push(r.id);
     s.index++; persist();
@@ -362,7 +388,7 @@
     var s = state.ui.play;
     if (!s) { location.hash = "#/problems"; return; }
     if (s.index >= s.queue.length) { finishSession(s); return; }
-    var p = s.queue[s.index], t0 = performance.now(), revealed = false;
+    var p = s.queue[s.index], t0 = performance.now(), revealed = false, busy = false;
 
     app.innerHTML =
       '<div class="wrap play">' +
@@ -378,22 +404,29 @@
     var stage = $("#stage");
     var promptCls = "prompt " + (p.promptKind === "hanja" ? "hanja" : p.promptKind === "ko" ? "ko" : "en");
     $("#quit").onclick = function () { setKeys(null); location.hash = "#/set/" + s.setId; };
-    function next() { setKeys(null); viewPlay(); }
+    function next() {
+      // 화면을 이미 떠났거나 다른 세션으로 바뀌었으면 늦게 도착한 전환은 버린다
+      if (state.ui.play !== s || !/^#\/play/.test(location.hash)) return;
+      setKeys(null); viewPlay();
+    }
     function elapsed() { return Math.round(performance.now() - t0); }
-    $("#skip").onclick = function () { addRecord(s, p, null, "skipped", elapsed()); next(); };
+    $("#skip").onclick = function () { if (busy) return; busy = true; addRecord(s, p, null, "skipped", elapsed()); next(); };
 
     if (s.mode === "RECALL") {
       stage.innerHTML =
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + p.ask + '</div>' +
-        '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="입력은 선택 — 떠올리기만 해도 됩니다" aria-label="답 입력">' +
+        '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="입력은 선택 — 떠올리기만 해도 됩니다" aria-label="답 입력"' + (TOUCH ? ' hidden' : '') + '>' +
+        (TOUCH ? '<button class="linklike" id="typeit">직접 입력하기</button>' : '') +
         '<div class="btn-row" style="margin-top:24px" id="act"><button class="btn solid" id="reveal">정답 확인 <span class="key">Enter</span></button></div>';
-      var input = $("#ans"); input.focus();
+      var input = $("#ans");
+      if (!TOUCH) input.focus();
+      else $("#typeit").onclick = function () { input.hidden = false; this.remove(); input.focus(); };
       var reveal = function () {
         if (revealed) return; revealed = true;
         var typed = input.value.trim();
         var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed); });
-        input.disabled = true;
+        input.disabled = true; var tb = $("#typeit"); if (tb) tb.remove();
         $("#act").outerHTML =
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
@@ -405,8 +438,8 @@
             '</div>' +
           '</div>';
         var ms = elapsed();
-        $("#right").onclick = function () { addRecord(s, p, typed || null, "correct", ms); next(); };
-        $("#wrong").onclick = function () { addRecord(s, p, typed || null, "wrong", ms); next(); };
+        $("#right").onclick = function () { if (busy) return; busy = true; addRecord(s, p, typed || null, "correct", ms); next(); };
+        $("#wrong").onclick = function () { if (busy) return; busy = true; addRecord(s, p, typed || null, "wrong", ms); next(); };
         $("#right").focus();
       };
       $("#reveal").onclick = reveal;
@@ -425,8 +458,14 @@
           return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span></button>';
         }).join("") + '</div>';
       var pick = function (i) {
-        var c = p.choices[i]; if (c == null) return;
-        addRecord(s, p, c, c === p.answer ? "correct" : "wrong", elapsed()); next();
+        var c = p.choices[i]; if (c == null || busy) return;
+        busy = true;
+        var ms = elapsed();
+        var btns = app.querySelectorAll(".choice");
+        btns.forEach(function (b, k) { b.disabled = true; if (k === i) b.classList.add("picked"); });
+        if (navigator.vibrate && TOUCH) { try { navigator.vibrate(10); } catch (e) {} }
+        addRecord(s, p, c, c === p.answer ? "correct" : "wrong", ms);
+        setTimeout(next, REDUCED ? 60 : 160);   // 선택한 칸이 잠깐 반전된 뒤 다음 문제로
       };
       app.querySelectorAll(".choice").forEach(function (b) { b.onclick = function () { pick(+b.dataset.i); }; });
       setKeys(function (e) {
@@ -443,7 +482,7 @@
     var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
     var before = L.attempts - sum.attempts;
-    var quickN = recs.filter(function (r) { return r.quick && isAttempt(r); }).length;
+    var sp = speedOf(recs);
     var isH = sum.setId.indexOf("HNJ") === 0;
 
     app.innerHTML =
@@ -452,11 +491,12 @@
           '<p class="eyebrow mono-id">' + sum.setId + ' · ' + sum.mode + '</p>' +
           '<h1 class="h1">SESSION COMPLETE</h1>' + (sum.retryOf ? '<p class="sub" style="margin:8px 0 0">오답 다시 풀기</p>' : '') +
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
-          '<div class="sub">새로운 문제 풀이 기록' + (quickN ? ' · 그중 1초 미만 ' + quickN + '개' : '') + '</div>' +
+          '<div class="sub">새로운 문제 풀이 기록</div>' +
         '</div>' +
         '<div class="stats">' +
-          '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.total + '</small></div></div>' +
-          '<div><div class="k">ACCURACY</div><div class="v">' + pct(sum.correct, sum.total) + '<small>%</small></div></div>' +
+          '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.attempts + '</small></div></div>' +
+          '<div><div class="k">SPEED</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
+            (sp.avgMs != null ? '<div class="stat-note">정답 평균 ' + (sp.avgMs / 1000).toFixed(1) + '초</div>' : '') + '</div>' +
           '<div><div class="k">SKIPPED</div><div class="v">' + sum.skipped + '</div></div>' +
         '</div>' +
         '<div class="lifetime-block">' +
@@ -520,7 +560,7 @@
         '<p class="eyebrow">02 · RECORD</p>' +
         '<h1 class="h1">기록</h1>' +
         '<div class="record-stats">' +
-          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수' + (L.quick ? ' · 그중 1초 미만 ' + fmt(L.quick) + '회 (임시 기준)' : '') + '</div></div>' +
+          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수' + '</div></div>' +
           '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
           '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 P1에서 기준을 정한 뒤 표시합니다.</div></div>' +
           '<div><div class="k">SKIPPED · SESSIONS</div><div class="v">' + fmt(L.skipped) + ' <span class="dim">·</span> ' + fmt(state.sessions.length) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +

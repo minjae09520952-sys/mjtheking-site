@@ -18,7 +18,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; background: var(--bg); color: var(--text);
+  margin: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; background: var(--bg); color: var(--text);
   font-family: var(--font); font-size: 16px; line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "tnum" 1;
@@ -247,3 +247,40 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 .eyebrow:lang(ko) { letter-spacing: .08em; }
 .backup-note { display: inline-block; margin-top: calc(var(--u)*2); font-size: 13px; color: var(--text); border-bottom: 1px solid var(--line-2); padding-bottom: 2px; }
 .backup-note:hover { border-bottom-color: var(--text); }
+
+/* ── Press feedback ───────────────────── */
+.btn:active, .chip:active, .mode:active { transform: scale(.98); }
+.choice:active { background: var(--bg-2); border-color: var(--text); transform: scale(.985); }
+.stage .choice.picked, .stage .choice.picked:active, .stage .choice.picked:hover { background: var(--text); color: #000; border-color: var(--text); transform: scale(.985); }
+.stage .choice.picked .n { color: #555; }
+.choice[disabled] { cursor: default; }
+.btn, .choice, .chip, .mode { transition: background var(--t), border-color var(--t), color var(--t), transform 80ms; }
+
+.stat-note { font-size: 12px; color: var(--sub); margin-top: 2px; }
+.linklike { background: none; border: 0; color: var(--sub); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; margin-top: calc(var(--u)*3); min-height: 44px; cursor: pointer; }
+
+/* ── Touch / mobile first ─────────────── */
+.touch .key, .touch .choice .n { display: none; }
+@media (hover: none) {
+  .set-row:hover { background: transparent; padding-left: 0; padding-right: 0; }
+  .menu a:hover { padding-left: 0; }
+  .subject:hover, .mode:hover { background: transparent; }
+  .choice:hover { background: transparent; border-color: var(--line-2); }
+  .set-row:active, .menu a:active, .subject:active { background: var(--bg-2); }
+}
+@media (max-width: 640px) {
+  .play { min-height: calc(100dvh - 65px); padding-top: calc(var(--u)*2); padding-bottom: 0; }
+  .stage { justify-content: flex-start; padding: calc(var(--u)*5) 0 calc(var(--u)*3); }
+  .choices { margin-top: auto; padding-top: calc(var(--u)*4); gap: var(--u); }
+  .choice { min-height: 60px; font-size: 18px; justify-content: center; text-align: center; }
+  .reveal .btn-row .btn, #act .btn { flex: 1; min-height: 52px; }
+  #act { margin-top: auto !important; width: 100%; padding-top: calc(var(--u)*4); }
+  .reveal { flex: 1; display: flex; flex-direction: column; }
+  .reveal .btn-row { margin-top: auto !important; padding-top: calc(var(--u)*4); }
+  .reveal .btn-row { width: 100%; }
+  .play-foot {
+    position: sticky; bottom: 0; background: var(--bg); margin: 0 calc(var(--u)*-2.5);
+    padding: var(--u) calc(var(--u)*2.5) calc(var(--u) + env(safe-area-inset-bottom));
+  }
+  .play-foot .btn { flex: 1; }
+}
