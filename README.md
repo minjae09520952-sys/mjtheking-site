@@ -14,6 +14,7 @@ js/data/english.js   ENG 세트 데이터
 js/data/hanja.js     HNJ 세트 데이터
 CNAME                mjtheking.site
 assets/brand/        선택된 로고(04 VOLUME) SVG
+tools/check-data.js  학습 데이터 검사기
 ```
 
 ## 구현된 것 (P0)
@@ -46,6 +47,14 @@ assets/brand/        선택된 로고(04 VOLUME) SVG
 
 현재 세트는 PLUS_ALPHA가 직접 작성했습니다. 영단어 12세트 120개(A 6, B 4, C 2), 한자 8세트 80자(A = 8급 50자 전체, B = 7급 일부)입니다. 급수와 난이도의 대응은 임시 기준입니다. 공식 데이터셋과 라이선스는 아직 정하지 않았습니다.
 세트 형식은 `js/data/*.js`를 따르고, 내용을 고치면 `version`을 올립니다.
+
+데이터를 추가하거나 고친 뒤에는 반드시 검사기를 돌립니다. 오류가 있으면 올리지 않습니다.
+
+```
+node tools/check-data.js
+```
+
+ID 형식·중복, 세트 크기(10~30), 한자 훈음 표기, 그리고 **역방향 문제에서 정답이 둘이 되는 경우**(한 단어의 대표 뜻이 다른 단어의 정답으로도 인정되는 경우)를 잡습니다.
 
 ## 미구현 (P1 이후)
 

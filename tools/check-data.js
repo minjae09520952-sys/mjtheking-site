@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+/* PLUS_ALPHA 데이터 검사기
+ * 사용: node tools/check-data.js
+ * 세트를 추가·수정한 뒤 반드시 실행한다. 오류가 하나라도 있으면 종료 코드 1.
+ *
+ * 검사 항목
+ *  1. 세트 ID 형식(과목_난이도_4자리), 중복, 과목·난이도 일치, version, title, source
+ *  2. 세트 크기 10~30
+ *  3. 단어 ID 형식·중복(전체), 같은 과목 안 term 중복
+ *  4. 한자: hun/eum 존재, meaning === "hun eum"
+ *  5. 한 단어 안의 허용 답 중복
+ *  6. 모호성: 한 단어의 대표 뜻이 다른 단어의 허용 뜻에 들어 있으면 오류
+ *     → 역방향(뜻 → 단어) 문제에서 정답이 둘이 되기 때문
+ */
+"use strict";
+const path = require("path");
+global.window = {};
+require(path.join(__dirname, "../js/data/english.js"));
+require(path.join(__dirname, "../js/data/hanja.js"));
+const DATA = window.PA_DATA;
+const norm = (s) => String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, "");
+const errors = [];
+const err = (m) => errors.push(m);
+
+const setIds = new Set(), wordIds = new Set(), terms = {};
+const SUBJ = { ENG: /^ENG_W_\d{6}$/, HNJ: /^HNJ_W_\d{6}$/ };
+for (const s of DATA) {
+  const m = /^(ENG|HNJ)_([A-E])_(\d{4})$/.exec(s.id);
+  if (!m) err(`세트 ID 형식 오류: ${s.id}`);
+  else {
+    if (m[1] !== s.subject) err(`${s.id}: subject(${s.subject})가 ID와 다름`);
+    if (m[2] !== s.level) err(`${s.id}: level(${s.level})이 ID와 다름`);
+  }
+  if (setIds.has(s.id)) err(`세트 ID 중복: ${s.id}`); setIds.add(s.id);
+  if (!Number.isInteger(s.version) || s.version < 1) err(`${s.id}: version 없음`);
+  if (!s.title) err(`${s.id}: title 없음`);
+  if (!s.source) err(`${s.id}: source 없음`);
+  if (!Array.isArray(s.words) || s.words.length < 10 || s.words.length > 30) err(`${s.id}: 단어 수 ${s.words && s.words.length} (10~30이어야 함)`);
+  for (const w of s.words || []) {
+    const where = `${s.id}/${w.id} "${w.term}"`;
+    if (!SUBJ[s.subject] || !SUBJ[s.subject].test(w.id)) err(`${where}: 단어 ID 형식 오류`);
+    if (wordIds.has(w.id)) err(`${where}: 단어 ID 중복`); wordIds.add(w.id);
+    if (!w.term || !w.meaning) err(`${where}: term/meaning 없음`);
+    const tk = s.subject + "|" + norm(w.term);
+    if (terms[tk]) err(`${where}: 같은 단어가 ${terms[tk]}에도 있음`); terms[tk] = where;
+    if (s.subject === "HNJ") {
+      if (!w.hun || !w.eum) err(`${where}: hun/eum 없음`);
+      else if (w.meaning !== `${w.hun} ${w.eum}`) err(`${where}: meaning("${w.meaning}") ≠ "${w.hun} ${w.eum}"`);
+    }
+    const acc = [w.meaning, ...(w.alt || [])].map(norm);
+    if (new Set(acc).size !== acc.length) err(`${where}: 허용 답 중복 ${JSON.stringify([w.meaning, ...(w.alt || [])])}`);
+  }
+}
+// 모호성: 역방향 문제는 대표 뜻(meaning)을 보여주고 단어를 묻는다.
+// 어떤 단어의 대표 뜻이 다른 단어의 허용 뜻(meaning + alt)에 들어 있으면 정답이 둘이 되므로 오류.
+// 대표 뜻이 아닌 보조 뜻(alt)끼리 겹치는 것은 문제 화면에 나오지 않으므로 참고로만 알린다.
+// (TEST 오답 선택지는 앱에서 허용 뜻이 겹치는 단어를 아예 빼므로 이 경우도 안전하다)
+const notes = [];
+for (const subj of ["ENG", "HNJ"]) {
+  const words = [];
+  DATA.filter((s) => s.subject === subj).forEach((s) => s.words.forEach((w) => words.push({ s: s.id, w, acc: [w.meaning, ...(w.alt || [])].map(norm) })));
+  for (const a of words) for (const b of words) {
+    if (a.w.id === b.w.id) continue;
+    if (b.acc.includes(norm(a.w.meaning))) err(`모호: ${a.s} "${a.w.term}"의 대표 뜻 "${a.w.meaning}"이 ${b.s} "${b.w.term}"의 정답으로도 인정됨`);
+    else if (a.w.id < b.w.id) {
+      const both = (a.w.alt || []).filter((x) => b.acc.includes(norm(x)));
+      if (both.length) notes.push(`참고: "${both.join(", ")}" → ${a.s} "${a.w.term}" / ${b.s} "${b.w.term}" 보조 뜻 공유 (문제 화면에는 안 나옴)`);
+    }
+  }
+}
+const count = {}; DATA.forEach((s) => (count[s.subject] = (count[s.subject] || 0) + s.words.length));
+if (errors.length) { console.error(errors.map((e) => "✗ " + e).join("\n")); console.error(`\n오류 ${errors.length}개`); process.exit(1); }
+notes.forEach((n) => console.log(n));
+console.log(`✓ 통과 — 세트 ${DATA.length}개, ${Object.entries(count).map(([k, v]) => k + " " + v).join(", ")}`);
