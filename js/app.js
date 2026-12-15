@@ -360,7 +360,7 @@
     var dirs = [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]];
 
     app.innerHTML =
-      '<div class="wrap">' +
+      '<div class="wrap has-startbar">' +
         '<p class="eyebrow"><a href="#/problems/' + set.subject.toLowerCase() + '">' + SUBJECT[set.subject].name + '</a> / ' + LEVEL[set.level] + '</p>' +
         '<h1 class="h1 mono-id">' + set.id + '</h1>' +
         '<p class="sub" style="margin-top:8px">' + esc(set.title) + '</p>' +
@@ -377,12 +377,17 @@
         '</div>' +
         '<div class="modes">' +
           '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">단어와 뜻을 확인합니다.<br>기록되지 않습니다.</div></button>' +
-          '<button class="mode" data-mode="RECALL"><div class="t">RECALL</div><div class="d">보지 않고 떠올린 뒤 정답을 확인하고 스스로 채점합니다.</div></button>' +
-          '<button class="mode" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다입니다.<br>끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
+          '<button class="mode mode-start" data-mode="RECALL"><div class="t">RECALL</div><div class="d">보지 않고 떠올린 뒤 정답을 확인하고 스스로 채점합니다.</div></button>' +
+          '<button class="mode mode-start" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다입니다.<br>끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
           '<div class="mode later"><div class="t">REVIEW</div><div class="d">오답·간격 반복 복습 — P1</div></div>' +
           '<div class="mode later"><div class="t">CREATE</div><div class="d">직접 출제 — P1</div></div>' +
         '</div>' +
         '<div id="study"></div>' +
+        // 휴대폰: 엄지가 닿는 하단 고정 시작 바 (목록의 RECALL·TEST 칸은 휴대폰에서 숨김)
+        '<div class="startbar" role="group" aria-label="시작">' +
+          '<button class="sb" data-mode="RECALL"><b>RECALL 시작</b><span>떠올리고 스스로 채점</span></button>' +
+          '<button class="sb solid" data-mode="TEST"><b>TEST 시작</b><span>4지선다 · 끝나고 채점</span></button>' +
+        '</div>' +
         '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
       '</div>';
 
