@@ -327,3 +327,20 @@ p, .sub, .note, .d, .ask-note, .match, .stat-note { text-wrap: pretty; }
   .ask-backdrop { align-items: flex-end; padding: 0; }
   .ask-box { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; padding: calc(var(--u)*3) calc(var(--u)*2.5) calc(var(--u)*3 + env(safe-area-inset-bottom)); }
 }
+
+/* ── 사용자 테스트 후 보정 ─────────────── */
+.filters-opts { margin: 0; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; cursor: pointer;
+  background: linear-gradient(45deg, transparent 45%, var(--sub) 45%, var(--sub) 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--sub) 45%, var(--sub) 55%, transparent 55%); }
+.result-actions { margin-top: calc(var(--u)*5); }
+.review .r .hanja { font-size: 22px; line-height: 1.2; }
+@media (max-width: 640px) {
+  .opts .row { display: flex; flex-wrap: wrap; gap: var(--u); }
+  .opts .row .lbl { flex-basis: 100%; width: auto; }
+  .opts .chip { flex: 1 1 0; min-width: max-content; }
+  .result-actions { flex-direction: column; }
+  .result-actions .btn { width: 100%; min-height: 52px; }
+  .kv > div { padding-top: calc(var(--u)*1.5); padding-bottom: calc(var(--u)*1.5); }
+  .kv { margin: calc(var(--u)*3) 0; }
+  .kv .v { font-size: 24px; }
+}

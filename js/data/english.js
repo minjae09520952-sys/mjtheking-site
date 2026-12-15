@@ -7,7 +7,7 @@ window.PA_DATA = window.PA_DATA || [];
 window.PA_DATA.push(
   {
     id: "ENG_A_0001", subject: "ENG", level: "A", version: 1,
-    title: "기초 명사 1", source: "PLUS_ALPHA 자체 작성 (샘플)",
+    title: "기초 명사 1", source: "PLUS_ALPHA 자체 작성",
     words: [
       { id: "ENG_W_000001", term: "apple", meaning: "사과" },
       { id: "ENG_W_000002", term: "book", meaning: "책" },
@@ -23,7 +23,7 @@ window.PA_DATA.push(
   },
   {
     id: "ENG_A_0002", subject: "ENG", level: "A", version: 1,
-    title: "기초 동사 1", source: "PLUS_ALPHA 자체 작성 (샘플)",
+    title: "기초 동사 1", source: "PLUS_ALPHA 자체 작성",
     words: [
       { id: "ENG_W_000011", term: "run", meaning: "달리다", alt: ["뛰다"] },
       { id: "ENG_W_000012", term: "eat", meaning: "먹다" },
@@ -39,7 +39,7 @@ window.PA_DATA.push(
   },
   {
     id: "ENG_B_0001", subject: "ENG", level: "B", version: 1,
-    title: "중급 동사·명사 1", source: "PLUS_ALPHA 자체 작성 (샘플)",
+    title: "중급 동사·명사 1", source: "PLUS_ALPHA 자체 작성",
     words: [
       { id: "ENG_W_000021", term: "improve", meaning: "개선하다", alt: ["향상시키다", "나아지다"] },
       { id: "ENG_W_000022", term: "require", meaning: "필요로 하다", alt: ["요구하다"] },

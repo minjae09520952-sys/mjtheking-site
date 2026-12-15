@@ -24,7 +24,9 @@
     catch (e) { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다.\n백업을 이용하세요."); } }
   }
 
-  var DATA = (window.PA_DATA || []).slice();
+  var DATA = (window.PA_DATA || []).slice().sort(function (a, b) {
+    return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;   // ID에 과목·난이도·번호가 들어 있으므로 ID순 = 난이도순
+  });
   var SETS = {}; DATA.forEach(function (s) { SETS[s.id] = s; });
   var WORDS = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; }); });
 
@@ -134,6 +136,12 @@
   }
   window.addEventListener("hashchange", function () { if (askClose) askClose(false); });
 
+  function nextSet(id) {
+    var i = DATA.findIndex(function (s) { return s.id === id; });
+    var cur = DATA[i], nx = DATA[i + 1];
+    return nx && nx.subject === cur.subject ? nx : null;
+  }
+
   /* ── Stats ───────────────────────────────────────────── */
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
   function lifetime() {
@@ -189,12 +197,16 @@
   }
   // 오답 선택지: 같은 과목·같은 난이도 전체에서 뽑는다. 부족하면 같은 과목 전체.
   function distractors(set, w, dir, answer) {
+    var wMeans = [w.meaning].concat(w.alt || []).map(norm);
     function collect(filter) {
       var seen = {}; seen[norm(answer)] = 1; var out = [];
       DATA.forEach(function (s) {
         if (!filter(s)) return;
         s.words.forEach(function (o) {
           if (o.id === w.id) return;
+          var oMeans = [o.meaning].concat(o.alt || []).map(norm);
+          // 정답과 뜻이 겹치는 단어는 오답으로 쓰지 않는다 (예: "해" → year / sun 둘 다 정답이 되어버림)
+          if (oMeans.some(function (m) { return wMeans.indexOf(m) >= 0; })) return;
           var v = dir === "F" ? o.meaning : o.term, k = norm(v);
           if (!seen[k]) { seen[k] = 1; out.push(v); }
         });
@@ -237,7 +249,7 @@
   }
   window.addEventListener("hashchange", route);
   // 즉시 화면 전환 (hashchange 비동기 지연 동안 입력이 사라지지 않도록)
-  function go(hash) { if (location.hash !== hash) history.pushState(null, "", hash); route(); }
+  function go(hash, replace) { if (location.hash !== hash) history[replace ? "replaceState" : "pushState"](null, "", hash); route(); }
 
   /* ── HOME ────────────────────────────────────────────── */
   function viewHome() {
@@ -298,10 +310,11 @@
         '<h1 class="h1">' + SUBJECT[code].name + '</h1>' +
         '<div class="toolbar">' +
           '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
-          '<div class="filters" role="group" aria-label="필터">' +
-            ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + LEVEL[l]) + '</button>'; }).join("") +
-            '<span class="sep"></span>' +
-            [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") +
+          '<div class="opts filters-opts">' +
+            '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL</span>' +
+              ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + LEVEL[l]) + '</button>'; }).join("") + '</div>' +
+            '<div class="row" role="group" aria-label="진행 상태"><span class="lbl">STATUS</span>' +
+              [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="sets" id="sets"></div>' +
@@ -442,7 +455,7 @@
       total: s.queue.length
     };
     state.sessions.push(summary); delete state.active[s.setId]; persist();
-    setKeys(null); go("#/result/" + s.id);
+    setKeys(null); go("#/result/" + s.id, true);   // 뒤로가기 시 끝난 문제 화면이 아니라 세트 화면으로
   }
 
   /* ── PLAY ────────────────────────────────────────────── */
@@ -568,7 +581,7 @@
     var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
     var before = L.attempts - sum.attempts;
-    var sp = speedOf(recs);
+    var sp = speedOf(recs), nx = nextSet(sum.setId);
     var isH = sum.setId.indexOf("HNJ") === 0;
 
     app.innerHTML =
@@ -598,8 +611,9 @@
             return '<div class="r"><span class="' + (isH && r.dir === "F" ? "hanja" : "") + '">' + esc(r.prompt) + '</span><span class="' + (isH && r.dir === "R" ? "hanja" : "") + '">' + esc(r.answer) + '</span>' +
               '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
-        '<div class="btn-row" style="margin-top:40px">' +
+        '<div class="btn-row result-actions">' +
           (wrong.length ? '<button class="btn solid" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
+          (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
           '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a><a class="btn" href="#/record">전체 기록 보기</a></div>' +
         backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +

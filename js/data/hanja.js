@@ -7,7 +7,7 @@ window.PA_DATA = window.PA_DATA || [];
 window.PA_DATA.push(
   {
     id: "HNJ_A_0001", subject: "HNJ", level: "A", version: 1,
-    title: "8급 1 · 수(數)", source: "PLUS_ALPHA 자체 작성 (샘플)",
+    title: "8급 1 · 수(數)", source: "PLUS_ALPHA 자체 작성",
     words: [
       { id: "HNJ_W_000001", term: "一", hun: "한", eum: "일", meaning: "한 일" },
       { id: "HNJ_W_000002", term: "二", hun: "두", eum: "이", meaning: "두 이" },
@@ -23,7 +23,7 @@ window.PA_DATA.push(
   },
   {
     id: "HNJ_A_0002", subject: "HNJ", level: "A", version: 1,
-    title: "8급 2 · 자연", source: "PLUS_ALPHA 자체 작성 (샘플)",
+    title: "8급 2 · 자연", source: "PLUS_ALPHA 자체 작성",
     words: [
       { id: "HNJ_W_000011", term: "日", hun: "날", eum: "일", meaning: "날 일", alt: ["해 일"] },
       { id: "HNJ_W_000012", term: "月", hun: "달", eum: "월", meaning: "달 월" },
