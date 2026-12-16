@@ -28,7 +28,7 @@
     return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;   // ID에 과목·난이도·번호가 들어 있으므로 ID순 = 난이도순
   });
   var SETS = {}; DATA.forEach(function (s) { SETS[s.id] = s; });
-  var WORDS = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; }); });
+  var WORDS = {}, WORD_SET = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
 
   var state = {
     records: load("records", []),       // 풀이 기록
@@ -180,6 +180,43 @@
     return { score: Math.round(pts / answered.length), avgMs: avg };
   }
 
+  /* ── REVIEW: 간격 반복 (Leitner 상자) ───────────────────
+   * 단어마다 상자 0~5. 상자 번호가 곧 다음 복습까지의 간격.
+   *   0: 바로 · 1: 1일 · 2: 3일 · 3: 7일 · 4: 14일 · 5: 30일
+   * 오답·미응답 → 상자 0 (바로 복습 대상)
+   * 정답 → 복습할 때가 된 상태에서 맞혔을 때만 한 칸 올라감.
+   *        때가 되기 전에 또 맞힌 것(벼락치기)은 올리지 않는다.
+   * 상태는 저장하지 않고 풀이 기록에서 매번 다시 계산한다 → 백업·가져오기와 항상 일치. */
+  var BOX_DAYS = [0, 1, 3, 7, 14, 30], DAY_MS = 86400000;
+  function reviewState() {
+    var st = {};
+    state.records.forEach(function (r) {
+      if (r.result !== "correct" && r.result !== "wrong" && r.result !== "skipped") return;
+      var t = Date.parse(r.at), w = st[r.wordId] || (st[r.wordId] = { box: 0, due: 0, last: 0, n: 0 });
+      w.n++; w.last = t;
+      if (r.result === "correct") {
+        if (t >= w.due) { w.box = Math.min(w.box + 1, 5); w.due = t + BOX_DAYS[w.box] * DAY_MS; }
+      } else { w.box = 0; w.due = t; }
+    });
+    return st;
+  }
+  // subject: "ENG" | "HNJ", setId: 특정 세트만 (선택)
+  function reviewInfo(subject, setId) {
+    var st = reviewState(), now = Date.now(), due = [], boxes = [0, 0, 0, 0, 0, 0], tomorrow = 0, week = 0;
+    var endToday = new Date(); endToday.setHours(23, 59, 59, 999);
+    Object.keys(st).forEach(function (id) {
+      var set = WORD_SET[id]; if (!set || set.subject !== subject || (setId && set.id !== setId)) return;
+      var w = st[id]; boxes[w.box]++;
+      if (w.due <= now) due.push({ id: id, due: w.due, box: w.box });
+      else if (w.due <= endToday.getTime() + DAY_MS) tomorrow++;
+      if (w.due > now && w.due <= now + 7 * DAY_MS) week++;
+    });
+    due.sort(function (a, b) { return a.box - b.box || a.due - b.due; });
+    return { due: due, boxes: boxes, tomorrow: tomorrow, week: week, seen: boxes.reduce(function (a, b) { return a + b; }, 0) };
+  }
+  var REVIEW_MAX = 20;
+  function reviewKey(subject, setId) { return "REVIEW_" + subject + (setId ? "_" + setId : ""); }
+
   /* ── Problem building ───────────────────────────────── */
   function makeProblem(set, w, dir) {
     var isH = set.subject === "HNJ";
@@ -222,13 +259,17 @@
     return shuffle(pool).slice(0, 3);
   }
   function buildQueue(set, opts) {
-    var base = opts.wordIds ? set.words.filter(function (w) { return opts.wordIds.indexOf(w.id) >= 0; }) : set.words;
+    var base = opts.wordIds ? (set ? set.words.filter(function (w) { return opts.wordIds.indexOf(w.id) >= 0; })
+                                   : opts.wordIds.map(function (id) { return WORDS[id]; }).filter(Boolean))
+                            : set.words;
     var words = opts.shuffle ? shuffle(base) : base.slice();
     return words.map(function (w) {
       var dir = opts.dir === "mix" ? (Math.random() < .5 ? "F" : "R") : opts.dir;
-      var p = makeProblem(set, w, dir);
+      var ws = set || WORD_SET[w.id];
+      var p = makeProblem(ws, w, dir);
+      p.setId = ws.id; p.setVersion = ws.version;
       if (opts.mode === "TEST") {
-        p.choices = shuffle([p.answer].concat(distractors(set, w, dir, p.answer)));
+        p.choices = shuffle([p.answer].concat(distractors(ws, w, dir, p.answer)));
       }
       return p;
     });
@@ -246,6 +287,7 @@
       case "play": viewPlay(); break;
       case "result": viewResult(decodeURIComponent(h[1] || "")); break;
       case "record": viewRecord(); break;
+      case "review": viewReview((h[1] || "eng").toUpperCase(), h[2] ? decodeURIComponent(h[2]) : null); break;
       default: viewHome();
     }
     window.scrollTo(0, 0);
@@ -289,7 +331,8 @@
       return '<a class="subject" href="#/problems/' + code.toLowerCase() + '">' +
         '<div class="code">' + code + '</div>' +
         '<div class="name">' + SUBJECT[code].name + '</div>' +
-        '<div class="sub">' + SUBJECT[code].ko + ' · 세트 ' + sets.length + ' · ' + words + '개</div></a>';
+        '<div class="sub">' + SUBJECT[code].ko + ' · 세트 ' + sets.length + ' · ' + words + '개</div>' +
+        (function () { var n = reviewInfo(code).due.length; return n ? '<div class="due-line">복습 ' + n + '개</div>' : ''; })() + '</a>';
     }
     app.innerHTML =
       '<div class="wrap">' +
@@ -312,6 +355,8 @@
       '<div class="wrap">' +
         '<p class="eyebrow"><a href="#/problems">01 · PROBLEMS</a> / ' + code + '</p>' +
         '<h1 class="h1">' + SUBJECT[code].name + '</h1>' +
+        (function () { var ri = reviewInfo(code); return '<a class="review-banner' + (ri.due.length ? ' on' : '') + '" href="#/review/' + code.toLowerCase() + '">' +
+          '<span><span class="k">REVIEW</span><b>' + (ri.due.length ? '지금 복습할 단어 ' + ri.due.length + '개' : '지금 복습할 단어 없음') + '</b></span><span class="arrow" aria-hidden="true">→</span></a>'; })() +
         '<div class="toolbar">' +
           '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
           '<div class="opts filters-opts">' +
@@ -383,7 +428,9 @@
           '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">단어와 뜻을 확인합니다.<br>기록되지 않습니다.</div></button>' +
           '<button class="mode mode-start" data-mode="RECALL"><div class="t">RECALL</div><div class="d">보지 않고 떠올린 뒤 정답을 확인하고 스스로 채점합니다.</div></button>' +
           '<button class="mode mode-start" data-mode="TEST"><div class="t">TEST</div><div class="d">4지선다입니다.<br>끝난 뒤에 한꺼번에 채점합니다.</div></button>' +
-          '<div class="mode later"><div class="t">REVIEW</div><div class="d">오답·간격 반복 복습 — P1</div></div>' +
+          (function () { var n = reviewInfo(set.subject, set.id).due.length;
+            return '<a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
+              (n ? '이 세트에서 지금 복습할 단어 ' + n + '개' : '이 세트는 지금 복습할 단어가 없습니다.') + '</div></a>'; })() +
           '<div class="mode later"><div class="t">CREATE</div><div class="d">직접 출제 — P1</div></div>' +
         '</div>' +
         '<div id="study"></div>' +
@@ -428,6 +475,17 @@
     $("#study").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
+  function confirmActive(key, target, go2) {
+    var cur = state.active[key];
+    if (!cur) return go2();
+    ask({
+      lines: ["진행 중인 " + cur.mode + " 세션이 있습니다.", target + "로 이동할까요?"],
+      note: "지금까지 푼 " + cur.index + "문제는 기록에 남습니다.\n남은 " + (cur.queue.length - cur.index) + "문제는 이어서 풀 수 없게 됩니다.",
+      confirm: "이동",
+      onConfirm: function () { delete state.active[key]; persist(); go2(); }
+    });
+  }
+
   /* ── Session ─────────────────────────────────────────── */
   function startSession(set, mode, wordIds, retryOf) {
     var s = {
@@ -440,9 +498,26 @@
     state.ui.play = s; go("#/play");
   }
 
+  function startReview(subject, setId, mode, wordIds, retryOf) {
+    var key = reviewKey(subject, setId);
+    var s = {
+      id: uid("S"), setId: key, setVersion: null, mode: mode, dir: setOpts.dir, shuffle: true,
+      review: { subject: subject, setId: setId || null },
+      label: "REVIEW · " + (setId || SUBJECT[subject].name),
+      queue: buildQueue(null, { mode: mode, dir: setOpts.dir, shuffle: true, wordIds: wordIds }),
+      retryOf: retryOf || null,
+      index: 0, recordIds: [], startedAt: new Date().toISOString()
+    };
+    if (!s.queue.length) { toast("복습할 단어가 없습니다."); return; }
+    state.active[key] = s; persist();
+    state.ui.play = s; go("#/play");
+  }
+  function reviewHref(rv) { return "#/review/" + rv.subject.toLowerCase() + (rv.setId ? "/" + rv.setId : ""); }
+
   function addRecord(s, p, userAnswer, result, ms) {
     var r = {
-      id: uid("R"), sessionId: s.id, setId: s.setId, dataVersion: s.setVersion, mode: s.mode,
+      id: uid("R"), sessionId: s.id, setId: p.setId || s.setId, dataVersion: p.setVersion || s.setVersion, mode: s.mode,
+      source: s.review ? "REVIEW" : "SET",
       problemId: p.problemId, wordId: p.wordId, dir: p.dir,
       prompt: p.prompt, answer: p.answer,             // 출제 당시 내용 스냅샷
       choices: p.choices || null,
@@ -457,7 +532,7 @@
   function finishSession(s) {
     var recs = state.records.filter(function (r) { return r.sessionId === s.id; });
     var summary = {
-      id: s.id, setId: s.setId, mode: s.mode, retryOf: s.retryOf || null, startedAt: s.startedAt, endedAt: new Date().toISOString(),
+      id: s.id, setId: s.setId, mode: s.mode, retryOf: s.retryOf || null, review: s.review || null, label: s.label || null, startedAt: s.startedAt, endedAt: new Date().toISOString(),
       attempts: recs.filter(isAttempt).length,
       correct: recs.filter(function (r) { return r.result === "correct"; }).length,
       skipped: recs.filter(function (r) { return r.result === "skipped"; }).length,
@@ -481,7 +556,7 @@
     app.innerHTML =
       '<div class="wrap play">' +
         '<div>' +
-          '<div class="play-head"><span class="mono-id">' + s.setId + ' · ' + s.mode + '</span>' +
+          '<div class="play-head"><span class="mono-id">' + esc(s.label || s.setId) + ' · ' + s.mode + '</span>' +
           '<span class="en sub">' + String(s.index + 1).padStart(2, "0") + ' / ' + String(s.queue.length).padStart(2, "0") + '</span></div>' +
           '<div class="progress"><i style="width:' + (s.index / s.queue.length * 100) + '%"></i></div>' +
         '</div>' +
@@ -491,7 +566,7 @@
 
     var stage = $("#stage");
     var promptCls = "prompt " + (p.promptKind === "hanja" ? "hanja" : p.promptKind === "ko" ? "ko" : "en");
-    $("#quit").onclick = function () { setKeys(null); location.hash = "#/set/" + s.setId; };
+    $("#quit").onclick = function () { setKeys(null); location.hash = s.review ? reviewHref(s.review) : "#/set/" + s.setId; };
     function next() {
       // 화면을 이미 떠났거나 다른 세션으로 바뀌었으면 늦게 도착한 전환은 버린다
       if (state.ui.play !== s || !/^#\/play/.test(location.hash)) return;
@@ -590,13 +665,15 @@
     var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
     var before = L.attempts - sum.attempts;
-    var sp = speedOf(recs), nx = nextSet(sum.setId);
-    var isH = sum.setId.indexOf("HNJ") === 0;
+    var rv = sum.review;
+    var sp = speedOf(recs), nx = rv ? null : nextSet(sum.setId);
+    var isH = rv ? rv.subject === "HNJ" : sum.setId.indexOf("HNJ") === 0;
+    var leftDue = rv ? reviewInfo(rv.subject, rv.setId).due.length : 0;
 
     app.innerHTML =
       '<div class="wrap narrow">' +
         '<div class="result-head">' +
-          '<p class="eyebrow mono-id">' + sum.setId + ' · ' + sum.mode + '</p>' +
+          '<p class="eyebrow mono-id">' + esc(sum.label || sum.setId) + ' · ' + sum.mode + '</p>' +
           '<h1 class="h1">SESSION COMPLETE</h1>' + (sum.retryOf ? '<p class="sub" style="margin:8px 0 0">오답 다시 풀기</p>' : '') +
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
           '<div class="sub">새로운 문제 풀이 기록</div>' +
@@ -623,14 +700,17 @@
         '<div class="btn-row result-actions">' +
           (wrong.length ? '<button class="btn solid" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
           (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
-          '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a><a class="btn" href="#/record">전체 기록 보기</a></div>' +
+          (rv ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? '남은 복습 ' + leftDue + '개' : 'REVIEW로 돌아가기') + '</a>'
+              : '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a>') +
+          '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
         backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +
       '</div>';
     drawGrid($("#grid"), before, sum.attempts);
     if (wrong.length) $("#retry").onclick = function () {
-      var set = SETS[sum.setId]; if (!set) return;
       var ids = []; wrong.forEach(function (r) { if (ids.indexOf(r.wordId) < 0) ids.push(r.wordId); });
+      if (rv) { confirmActive(reviewKey(rv.subject, rv.setId), "오답 다시 풀기", function () { startReview(rv.subject, rv.setId, sum.mode, ids, sum.id); }); return; }
+      var set = SETS[sum.setId]; if (!set) return;
       var cur = state.active[set.id];
       if (cur) {
         ask({
@@ -655,6 +735,62 @@
     for (var i = 0; i < total; i++) {
       ctx.fillStyle = i < oldN ? "#3a3a3a" : "#ffffff";
       ctx.fillRect((i % cols) * step, Math.floor(i / cols) * step, cell, cell);
+    }
+  }
+
+  /* ── REVIEW view ─────────────────────────────────────── */
+  function viewReview(subject, setId) {
+    if (!SUBJECT[subject] || (setId && !SETS[setId])) { location.hash = "#/problems"; return; }
+    var ri = reviewInfo(subject, setId), key = reviewKey(subject, setId), act = state.active[key];
+    var n = Math.min(ri.due.length, REVIEW_MAX), isH = subject === "HNJ";
+    var ids = ri.due.slice(0, REVIEW_MAX).map(function (x) { return x.id; });
+    var maxBox = Math.max.apply(null, ri.boxes.concat([1]));
+    var BOX_LABEL = ["바로", "1일", "3일", "7일", "14일", "30일"];
+
+    app.innerHTML =
+      '<div class="wrap has-startbar">' +
+        '<p class="eyebrow"><a href="#/problems/' + subject.toLowerCase() + '">' + SUBJECT[subject].name + '</a>' + (setId ? ' / <a href="#/set/' + setId + '">' + setId + '</a>' : '') + '</p>' +
+        '<h1 class="h1">REVIEW</h1>' +
+        '<div class="rv-hero">' +
+          '<div class="big-num">' + ri.due.length + '</div>' +
+          '<div class="sub">지금 복습할 단어' + (ri.due.length > REVIEW_MAX ? ' · 한 번에 ' + REVIEW_MAX + '개씩' : '') + '</div>' +
+        '</div>' +
+        '<div class="kv">' +
+          '<div><div class="k">TOMORROW</div><div class="v">' + ri.tomorrow + '</div></div>' +
+          '<div><div class="k">7 DAYS</div><div class="v">' + ri.week + '</div></div>' +
+          '<div><div class="k">SEEN</div><div class="v">' + ri.seen + '</div></div>' +
+        '</div>' +
+        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + act.mode + '</div><div>' + act.index + ' / ' + act.queue.length + ' 에서 멈춤</div></div>' +
+          '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">BOXES · 다음 복습까지의 간격</p>' +
+          '<div class="boxes">' + ri.boxes.map(function (c, i) {
+            return '<div class="bx"><div class="bar"><i style="height:' + Math.round(c / maxBox * 100) + '%"></i></div><div class="n">' + c + '</div><div class="l">' + BOX_LABEL[i] + '</div></div>';
+          }).join("") + '</div>' +
+          '<p class="sub" style="margin:16px 0 0">맞히면 오른쪽 상자로 한 칸, 틀리거나 건너뛰면 맨 왼쪽으로 돌아갑니다.<br>복습할 때가 되기 전에 또 맞힌 것은 올라가지 않습니다.</p>' +
+        '</section>' +
+        (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">이번 복습 ' + n + '개</p><div class="wall">' +
+          ids.map(function (id) { return '<span class="' + (isH ? "hanja w-item" : "w-item") + '">' + esc(WORDS[id].term) + '</span>'; }).join("") + '</div></section>'
+          : '<div class="empty">' + (ri.seen ? '지금은 복습할 단어가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 단어가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 단어가 쌓입니다.') + '</div>') +
+        '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION</span>' +
+          [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]].map(function (d) { return '<button class="chip' + (setOpts.dir === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div></div>' +
+        '<div class="modes rv-modes">' +
+          '<button class="mode mode-start" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><div class="t">RECALL</div><div class="d">떠올리고 스스로 채점</div></button>' +
+          '<button class="mode mode-start" data-rmode="TEST"' + (n ? '' : ' disabled') + '><div class="t">TEST</div><div class="d">4지선다 · 끝나고 채점</div></button>' +
+        '</div>' +
+        '<div class="startbar" role="group" aria-label="복습 시작">' +
+          '<button class="sb" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><b>RECALL 복습</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
+          '<button class="sb solid" data-rmode="TEST"' + (n ? '' : ' disabled') + '><b>TEST 복습</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
+        '</div>' +
+      '</div>';
+
+    app.querySelectorAll("[data-dir]").forEach(function (b) { b.onclick = function () { setOpts.dir = b.dataset.dir; saveOpts(); viewReview(subject, setId); }; });
+    app.querySelectorAll("[data-rmode]").forEach(function (b) {
+      b.onclick = function () { var m = b.dataset.rmode; confirmActive(key, m + " 복습", function () { startReview(subject, setId, m, ids); }); };
+    });
+    if (act) {
+      $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
+      $("#discard").onclick = function () { delete state.active[key]; persist(); viewReview(subject, setId); };
     }
   }
 
@@ -703,8 +839,7 @@
     for (var i = 0; i < 7; i++) { var d = new Date(now); d.setDate(now.getDate() - i); week += byDay[dayKey(d)] || 0; }
     var today = byDay[todayK] || 0;
 
-    // VOLUME 환산
-    var pages = L.attempts / PER_PAGE, mm = Math.ceil(pages) * SHEET_MM;
+    // 종이 환산(PAPER)은 실물 기록 규격을 정한 뒤 다시 넣는다 (PER_PAGE, SHEET_MM 보관)
 
     // 히트맵: 최근 26주, 일요일 시작 열
     var WEEKS = 26, end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -737,9 +872,8 @@
           '<div class="rec-sub">' +
             '<div><div class="k">TODAY</div><div class="v">+' + fmt(today) + '</div></div>' +
             '<div><div class="k">7 DAYS</div><div class="v">+' + fmt(week) + '</div></div>' +
-            '<div><div class="k">PAPER</div><div class="v">' + (L.attempts ? pages.toFixed(pages < 10 ? 1 : 0) : '0') + '<small> 장</small></div></div>' +
+            '<div><div class="k">DAYS</div><div class="v">' + fmt(Object.keys(byDay).length) + '<small> 일</small></div></div>' +
           '</div>' +
-          '<p class="paper-note">지금까지 푼 문제를 인쇄하면 A4 ' + (L.attempts ? pages.toFixed(1) : '0') + '장' + (L.attempts ? ', 쌓으면 약 ' + mm.toFixed(1) + 'mm' : '') + '입니다.<br><span class="dim">한 장에 ' + PER_PAGE + '문제 기준</span></p>' +
         '</div>' +
 
         '<section class="rec-sec">' +

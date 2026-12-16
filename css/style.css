@@ -418,3 +418,25 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .wd-dots i { width: 12px; height: 12px; border-radius: 1px; }
 .wd-dots i.o { background: #fff; } .wd-dots i.x { border: 1px solid #8a8a8a; }
 @media (max-width: 640px) { .record-stats { grid-template-columns: 1fr 1fr; } .record-stats .v { font-size: 32px; } .record-stats .v.na { font-size: 15px; } }
+
+/* ── REVIEW ───────────────────────────── */
+.review-banner { display: flex; justify-content: space-between; align-items: center; gap: var(--u); margin-top: calc(var(--u)*3); padding: calc(var(--u)*2) calc(var(--u)*2.5); border: 1px solid var(--line-2); border-radius: var(--radius); min-height: 64px; }
+.review-banner > span:first-child { display: flex; flex-direction: column; gap: 2px; }
+.review-banner b { font-weight: 500; color: var(--sub); }
+.review-banner.on { border-color: var(--text); }
+.review-banner.on b { color: var(--text); }
+.review-banner .arrow { font-family: var(--font-en); color: var(--sub); }
+.review-banner:active { background: var(--bg-2); }
+.due-line { margin-top: var(--u); font-size: 13px; color: var(--text); }
+.due-badge { display: inline-block; min-width: 22px; padding: 0 6px; margin-left: 6px; font-size: 12px; line-height: 20px; text-align: center; background: var(--text); color: #000; border-radius: 2px; vertical-align: 3px; }
+a.mode { display: block; }
+.rv-hero { margin-top: calc(var(--u)*3); }
+.boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--u); align-items: end; }
+.bx { text-align: center; }
+.bx .bar { height: 96px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line-2); }
+.bx .bar i { display: block; width: 100%; background: var(--sub); min-height: 1px; }
+.bx:last-child .bar i { background: var(--text); }
+.bx .n { font-family: var(--font-en); font-weight: 600; font-size: 18px; margin-top: 6px; }
+.bx .l { font-size: 11px; color: var(--sub); }
+.rv-modes { grid-template-columns: repeat(2, 1fr); margin-top: calc(var(--u)*3); }
+.mode[disabled], .sb[disabled] { opacity: .35; cursor: default; }
