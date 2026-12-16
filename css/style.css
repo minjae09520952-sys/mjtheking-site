@@ -468,3 +468,13 @@ a.mode { display: block; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .gsi-box { min-height: 44px; display: flex; justify-content: center; }
 .gsi-wait { align-self: center; }
+
+.switch { margin: calc(var(--u)*3) 0 var(--u); }
+.switch a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.topnav a[hidden] { display: none; }
+@media (max-width: 420px) {
+  .top { padding-left: calc(var(--u)*2); padding-right: calc(var(--u)*2); }
+  .brand { font-size: 13px; }
+  .topnav { gap: calc(var(--u)*1.5); }
+  .topnav a { font-size: 11px; letter-spacing: .04em; }
+}

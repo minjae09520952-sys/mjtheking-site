@@ -288,6 +288,7 @@
       case "result": viewResult(decodeURIComponent(h[1] || "")); break;
       case "record": viewRecord(); break;
       case "login": viewLogin(h[1] || null); break;
+      case "register": viewRegister(); break;
       case "account": viewAccount(); break;
       case "privacy": location.replace("privacy.html"); return;
       case "terms": location.replace("terms.html"); return;
@@ -815,11 +816,16 @@
   } catch (e) { sb = null; }
 
   function navAuth() {
-    var a = $("#nav-auth"); if (!a) return;
-    if (authUser) { a.textContent = "ACCOUNT"; a.href = "#/account"; a.dataset.nav = "account"; }
-    else { a.textContent = "LOGIN"; a.href = "#/login"; a.dataset.nav = "login"; }
+    var a = $("#nav-auth"), r = $("#nav-reg"); if (!a) return;
+    if (authUser) { a.textContent = "ACCOUNT"; a.href = "#/account"; a.dataset.nav = "account"; if (r) r.hidden = true; }
+    else { a.textContent = "LOGIN"; a.href = "#/login"; a.dataset.nav = "login"; if (r) r.hidden = false; }
+    var h = location.hash.replace(/^#\/?/, "").split("/")[0];
+    document.querySelectorAll("[data-nav]").forEach(function (x) { x.classList.toggle("on", x.getAttribute("data-nav") === h); });
   }
-  function consentOk(u) { var m = (u && u.user_metadata) || {}; return m.age_14plus === true && !!m.terms_agreed_at; }
+  // 테스트 기간: 나이 확인·약관 동의 절차를 끈다 (CFG.requireConsent = true로 다시 켬)
+  var REQUIRE_CONSENT = CFG.requireConsent === true;
+  function consentOk(u) {
+    if (!REQUIRE_CONSENT) return true; var m = (u && u.user_metadata) || {}; return m.age_14plus === true && !!m.terms_agreed_at; }
   function cleanAuthUrl() {   // 로그인 후 주소에 남은 ?code= 등을 지운다
     if (/[?&](code|error)=/.test(location.search)) history.replaceState(null, "", location.pathname + (location.hash || "#/"));
   }
@@ -839,7 +845,7 @@
     if (!consentOk(authUser)) { go("#/login/consent", true); return; }   // 동의 기록 없이 들어온 경우
     var msg = "로그인했습니다."; try { msg = sessionStorage.getItem("pa.authMsg") || msg; sessionStorage.removeItem("pa.authMsg"); } catch (e) {}
     if (back) { go(back, true); toast(msg); }
-    else if (/^#\/login/.test(location.hash)) go("#/account", true);
+    else if (/^#\/(login|register)/.test(location.hash)) go("#/account", true);
     else route();
   }
   if (sb) {
@@ -853,7 +859,7 @@
       authReady = true;
       var u = r.data && r.data.session ? r.data.session.user : null;
       if (u && !authUser) onSignedIn(u); else navAuth();
-      if (/^#\/(login|account)/.test(location.hash)) route();
+      if (/^#\/(login|register|account)/.test(location.hash)) route();
     }).catch(function () { authReady = true; route(); });
   } else authReady = true;
 
@@ -915,81 +921,44 @@
     });
   }
 
-  var loginState = { tab: "login", age: null, terms: false, email: "" };
+  var loginState = { email: "" };
   var AUTH_ERR = {
     "Invalid login credentials": "이메일 또는 비밀번호가 맞지 않습니다.",
-    "User already registered": "이미 가입된 이메일입니다.\n로그인 탭에서 로그인해 주세요.",
+    "User already registered": "이미 가입된 이메일입니다.\n로그인 화면에서 로그인해 주세요.",
     "Email not confirmed": "이메일 인증이 끝나지 않은 계정입니다.",
     "Password should be at least 6 characters.": "비밀번호는 8자 이상이어야 합니다.",
     "Unable to validate email address: invalid format": "이메일 주소 형식이 맞지 않습니다.",
     "Email rate limit exceeded": "잠시 후 다시 시도해 주세요."
   };
   function authErr(e) { var m = (e && e.message) || ""; return AUTH_ERR[m] || ("처리하지 못했습니다.\n" + m); }
+  function authHead(title, sub) {
+    return '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">' + title + '</h1>' +
+      '<p class="sub" style="margin-top:12px">' + sub + '</p>' +
+      (sb ? '' : '<div class="notice">로그인 서비스를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>');
+  }
+  function consentData() {
+    return REQUIRE_CONSENT ? { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } : {};
+  }
 
+  /* LOGIN */
   function viewLogin(step) {
     if (step === "consent") return viewConsent();
     if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
     var L = loginState, P = CFG.providers || {};
-    var html = '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">' + (L.tab === "login" ? "로그인" : "가입하기") + '</h1>' +
-      '<p class="sub" style="margin-top:12px">로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>계정은 기록을 저장하고 여러 기기에서 이어 쓰기 위한 것입니다.</p>';
-    if (!sb) html += '<div class="notice">로그인 서비스를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>';
-    html += '<div class="opts" style="margin-top:24px"><div class="row" role="tablist">' +
-      '<button class="chip' + (L.tab === "login" ? ' on' : '') + '" data-tab="login" role="tab" aria-selected="' + (L.tab === "login") + '">로그인</button>' +
-      '<button class="chip' + (L.tab === "signup" ? ' on' : '') + '" data-tab="signup" role="tab" aria-selected="' + (L.tab === "signup") + '">가입하기</button></div></div>';
-
-    if (L.tab === "login") {
-      html += '<section class="rec-sec"><form id="f-login" class="auth-form" novalidate>' +
+    app.innerHTML = authHead("LOGIN", "로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>계정은 기록을 저장하고 여러 기기에서 이어 쓰기 위한 것입니다.") +
+      '<section class="rec-sec"><form id="f-login" class="auth-form" novalidate>' +
         '<label class="fld"><span>이메일</span><input type="email" id="l-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
         '<label class="fld"><span>비밀번호</span><input type="password" id="l-pw" autocomplete="current-password" required></label>' +
         '<p class="form-err" id="l-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (sb ? '' : ' disabled') + '>로그인</button>' +
-        '<p class="sub" style="margin:8px 0 0">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' +
-      '</form>' + ((CFG.providers || {}).google ? '<div class="or">또는</div><div class="gsi-box" id="gsi-login"></div>' : '') + '</section>';
-    } else {
-      html += '<section class="rec-sec"><p class="eyebrow">1 · 나이 확인</p>' +
-        '<div class="opts"><div class="row" role="group" aria-label="나이">' +
-          '<button class="chip' + (L.age === "14+" ? ' on' : '') + '" data-age="14+">만 14세 이상</button>' +
-          '<button class="chip' + (L.age === "u14" ? ' on' : '') + '" data-age="u14">만 14세 미만</button></div></div></section>';
-      if (L.age === "u14") {
-        html += '<section class="rec-sec"><p class="eyebrow">2 · 보호자 동의</p>' +
-          '<p style="margin:0 0 8px">만 14세 미만은 보호자의 동의를 받은 뒤에 가입할 수 있습니다.</p>' +
-          '<p class="sub" style="margin:0">보호자 동의 절차는 지금 준비 중입니다.<br>그동안에도 로그인 없이 문제 풀기, 복습, 기록 보기를 모두 쓸 수 있습니다.</p>' +
-          '<div class="btn-row" style="margin-top:20px"><a class="btn solid" href="#/problems">로그인 없이 공부하기</a></div></section>';
-      } else if (L.age === "14+") {
-        html += '<section class="rec-sec"><p class="eyebrow">2 · 약관 동의</p>' +
-          '<label class="check"><input type="checkbox" id="terms"' + (L.terms ? ' checked' : '') + '>' +
-          '<span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>' +
-          '<section class="rec-sec"><p class="eyebrow">3 · 계정 만들기</p><form id="f-signup" class="auth-form" novalidate>' +
-            '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
-            '<label class="fld"><span>비밀번호 <small>8자 이상</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" required></label>' +
-            '<label class="fld"><span>비밀번호 확인</span><input type="password" id="s-pw2" autocomplete="new-password" required></label>' +
-            '<p class="form-err" id="s-err" role="alert"></p>' +
-            '<button class="btn solid login-btn" type="submit"' + (L.terms && sb ? '' : ' disabled') + '>가입하기</button>' +
-            (L.terms ? '' : '<p class="sub" style="margin:8px 0 0">약관에 동의하면 가입 버튼이 켜집니다.</p>') +
-          '</form>' +
-          '<div class="login-btns" style="margin-top:16px">' +
-            (P.google ? (L.terms ? '<div class="or">또는</div><div class="gsi-box" id="gsi-signup"></div>' : '<div class="or">또는</div><button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
-            (P.kakao ? '<button class="btn login-btn" data-provider="kakao"' + (L.terms && sb ? '' : ' disabled') + '>카카오로 계속하기</button>' : '') +
-          '</div></section>';
-      }
-    }
-    html += '</div>';
-    app.innerHTML = html;
-
-    app.querySelectorAll("[data-tab]").forEach(function (b) { b.onclick = function () { L.tab = b.dataset.tab; viewLogin(); }; });
-    app.querySelectorAll("[data-age]").forEach(function (b) { b.onclick = function () { L.age = b.dataset.age; viewLogin(); }; });
-    var t = $("#terms"); if (t) t.onchange = function () { var em = $("#s-email"); if (em) L.email = em.value; L.terms = t.checked; viewLogin(); };
-    mountGoogle($("#gsi-login"), false);
-    mountGoogle($("#gsi-signup"), true);
-    app.querySelectorAll("[data-provider]").forEach(function (b) {
-      b.onclick = function () {
-        try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
-        signIn(b.dataset.provider);
-      };
-    });
-
+      '</form>' +
+      (P.google ? '<div class="or">또는</div><div class="gsi-box" id="gsi-login"></div>' : '') +
+      '</section>' +
+      '<p class="switch">계정이 없나요? <a href="#/register">REGISTER · 가입하기</a></p>' +
+      '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p></div>';
+    mountGoogle($("#gsi-login"), REQUIRE_CONSENT);
     var fl = $("#f-login");
-    if (fl) fl.onsubmit = function (e) {
+    fl.onsubmit = function (e) {
       e.preventDefault();
       var em = $("#l-email").value.trim(), pw = $("#l-pw").value, err = $("#l-err"), btn = fl.querySelector("button[type=submit]");
       L.email = em;
@@ -1002,6 +971,39 @@
         onSignedIn(r.data.user);
       });
     };
+  }
+
+  /* REGISTER */
+  var regState = { age: null, terms: false };
+  function viewRegister() {
+    if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
+    var L = loginState, R = regState, P = CFG.providers || {};
+    var html = authHead("REGISTER", "이메일로 계정을 만들거나 구글 계정으로 바로 시작할 수 있습니다.");
+    var ready = true;
+    if (REQUIRE_CONSENT) {   // 정식 공개 때 다시 켜는 나이 확인·약관 동의
+      html += '<section class="rec-sec"><p class="eyebrow">나이 확인</p><div class="opts"><div class="row">' +
+        '<button class="chip' + (R.age === "14+" ? ' on' : '') + '" data-age="14+">만 14세 이상</button>' +
+        '<button class="chip' + (R.age === "u14" ? ' on' : '') + '" data-age="u14">만 14세 미만</button></div></div></section>';
+      if (R.age === "u14") { app.innerHTML = html + '<section class="rec-sec"><p>만 14세 미만은 보호자 동의 절차가 준비되면 가입할 수 있습니다.</p><a class="btn solid" href="#/problems">로그인 없이 공부하기</a></section></div>'; bindReg(); return; }
+      if (R.age !== "14+") { app.innerHTML = html + '</div>'; bindReg(); return; }
+      html += '<section class="rec-sec"><label class="check"><input type="checkbox" id="terms"' + (R.terms ? ' checked' : '') + '><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>';
+      ready = R.terms;
+    }
+    html += '<section class="rec-sec"><form id="f-signup" class="auth-form" novalidate>' +
+        '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
+        '<label class="fld"><span>비밀번호 <small>8자 이상</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" required></label>' +
+        '<label class="fld"><span>비밀번호 확인</span><input type="password" id="s-pw2" autocomplete="new-password" required></label>' +
+        '<p class="form-err" id="s-err" role="alert"></p>' +
+        '<button class="btn solid login-btn" type="submit"' + (ready && sb ? '' : ' disabled') + '>가입하기</button>' +
+      '</form>' +
+      (P.google ? '<div class="or">또는</div>' + (ready ? '<div class="gsi-box" id="gsi-signup"></div>' : '<button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
+      '</section>' +
+      '<p class="switch">이미 계정이 있나요? <a href="#/login">LOGIN · 로그인</a></p>' +
+      (REQUIRE_CONSENT ? '' : '<p class="sub">가입하면 <a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>이 적용됩니다.</p>') +
+      '</div>';
+    app.innerHTML = html;
+    bindReg();
+    if (ready) mountGoogle($("#gsi-signup"), REQUIRE_CONSENT);
     var fs = $("#f-signup");
     if (fs) fs.onsubmit = function (e) {
       e.preventDefault();
@@ -1011,18 +1013,18 @@
       if (pw.length < 8) { err.textContent = "비밀번호는 8자 이상이어야 합니다."; return; }
       if (pw !== pw2) { err.textContent = "비밀번호 확인이 일치하지 않습니다."; return; }
       btn.disabled = true; err.textContent = "";
-      sb.auth.signUp({ email: em, password: pw, options: { data: { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } } }).then(function (r) {
+      sb.auth.signUp({ email: em, password: pw, options: { data: consentData() } }).then(function (r) {
         btn.disabled = false;
         if (r.error) { err.textContent = authErr(r.error); return; }
-        if (!r.data.session) {   // 'Confirm email'이 켜져 있으면 메일 인증 전까지 세션이 없다
-          err.textContent = "가입 요청은 됐지만 이메일 인증 단계가 켜져 있어 로그인되지 않았습니다.\n(운영 설정: Confirm email을 꺼야 합니다)";
-          return;
-        }
-        try { sessionStorage.setItem("pa.afterLogin", "#/account"); } catch (x) {}
-        try { sessionStorage.setItem("pa.authMsg", "가입했습니다."); } catch (x) {}
+        if (!r.data.session) { err.textContent = "가입 요청은 됐지만 이메일 인증 단계가 켜져 있어 로그인되지 않았습니다.\n(운영 설정: Supabase에서 Confirm email을 꺼야 합니다)"; return; }
+        try { sessionStorage.setItem("pa.afterLogin", "#/account"); sessionStorage.setItem("pa.authMsg", "가입했습니다."); } catch (x) {}
         onSignedIn(r.data.user);
       });
     };
+    function bindReg() {
+      app.querySelectorAll("[data-age]").forEach(function (b) { b.onclick = function () { R.age = b.dataset.age; viewRegister(); }; });
+      var t = $("#terms"); if (t) t.onchange = function () { var em = $("#s-email"); if (em) L.email = em.value; R.terms = t.checked; viewRegister(); };
+    }
   }
 
   // 로그인은 됐지만 동의 기록이 없는 경우 (다른 경로로 들어온 경우)
