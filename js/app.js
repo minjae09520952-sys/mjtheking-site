@@ -154,8 +154,12 @@
   }
   function setStats(setId) {
     var n = 0; state.records.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
-    var done = state.sessions.some(function (s) { return s.setId === setId; });
-    var status = state.active[setId] ? "prog" : done ? "done" : "new";
+    // DONE  : 세트 전체 TEST를 끝까지 마친 적이 있음 (오답 다시 풀기는 제외). 한 번 DONE이면 유지.
+    // IN PROGRESS : 진행 중인 세션이 있거나, 풀어본 기록은 있지만 전체 TEST는 아직
+    // NEW   : 아무 기록 없음
+    var mine = state.sessions.filter(function (s) { return s.setId === setId; });
+    var done = mine.some(function (s) { return s.mode === "TEST" && !s.retryOf; });
+    var status = done ? "done" : (state.active[setId] || mine.length || n) ? "prog" : "new";
     return { attempts: n, status: status, sessions: state.sessions.filter(function (s) { return s.setId === setId; }).length };
   }
   var STATUS_LABEL = { "new": "NEW", prog: "IN PROGRESS", done: "DONE" };
