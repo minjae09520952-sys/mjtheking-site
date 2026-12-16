@@ -29,7 +29,8 @@ tools/check-data.js  학습 데이터 검사기
 - 결과 화면의 "오답만 다시 풀기" (틀린 문제와 미응답만 다시 출제)
 - TEST 오답 선택지는 같은 과목·같은 난이도의 모든 세트에서 뽑음
 - 기록 보호: 저장 공간 유지 요청(navigator.storage.persist), 백업 후 50개 이상 쌓이면 알림
-- RECORD: ATTEMPTS / UNIQUE_WORDS / MASTERED(기준 미확정) 구분, 단어 벽, JSON 백업 내보내기·가져오기
+- RECORD: 누적 풀이, TODAY·7 DAYS, 종이 환산(A4 한 장 60문제 기준), 최근 26주 히트맵(칸을 누르면 그날 풀이 수), 세트 지도(NEW·IN PROGRESS·DONE), 단어를 누르면 이력(풀이·정답·평균 시간·최근 20회)
+- RECORD 통계: ATTEMPTS / UNIQUE_WORDS / MASTERED(기준 미확정) 구분, 단어 벽, JSON 백업 내보내기·가져오기
 
 ## 집계 규칙 (임시)
 

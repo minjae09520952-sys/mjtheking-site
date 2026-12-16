@@ -659,13 +659,38 @@
   }
 
   /* ── RECORD ──────────────────────────────────────────── */
+  /* ── RECORD helpers ──────────────────────────────────── */
+  var PER_PAGE = 60;          // VOLUME 환산: A4 한 장에 문제 60개 (문제·정답·판정 한 줄씩, 2단). 임시 기준
+  var SHEET_MM = 0.1;         // A4 80g 한 장 두께 약 0.1mm
+  function dayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  var WD = ["일", "월", "화", "수", "목", "금", "토"];
+  function dayLabel(k) { var p = k.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2]); return (+p[1]) + "월 " + (+p[2]) + "일 (" + WD[d.getDay()] + ")"; }
+  function heatLevel(n) { return n === 0 ? 0 : n < 10 ? 1 : n < 30 ? 2 : n < 60 ? 3 : 4; }
+
+  function openSheet(html) {
+    var prev = document.activeElement, wrap = document.createElement("div");
+    wrap.className = "ask-backdrop";
+    wrap.innerHTML = '<div class="ask-box sheet" role="dialog" aria-modal="true">' + html +
+      '<div class="ask-btns"><button class="btn" data-close>닫기</button></div></div>';
+    document.body.appendChild(wrap);
+    var close = function () { if (!wrap.parentNode) return; wrap.remove(); document.removeEventListener("keydown", onKey, true); window.removeEventListener("hashchange", close); if (prev && prev.focus) try { prev.focus({ preventScroll: true }); } catch (e) {} };
+    var onKey = function (e) { if (e.key === "Escape") { e.preventDefault(); close(); } else e.stopPropagation(); };
+    document.addEventListener("keydown", onKey, true);
+    window.addEventListener("hashchange", close);
+    wrap.addEventListener("click", function (e) { if (e.target === wrap || e.target.closest("[data-close]")) close(); });
+    wrap.querySelector("[data-close]").focus();
+  }
+
   function viewRecord() {
     var L = lifetime();
-    var seen = {}, order = [];
+    var seen = {}, order = [], byDay = {}, perWord = {}, subj = { ENG: 0, HNJ: 0 };
     state.records.forEach(function (r) {
       if (!isAttempt(r)) return;
       if (!seen[r.wordId]) { seen[r.wordId] = 0; order.push(r.wordId); }
       seen[r.wordId]++;
+      var k = dayKey(new Date(r.at)); byDay[k] = (byDay[k] || 0) + 1;
+      (perWord[r.wordId] = perWord[r.wordId] || []).push(r);
+      subj[r.setId.slice(0, 3)] = (subj[r.setId.slice(0, 3)] || 0) + 1;
     });
     function termOf(id) {
       if (WORDS[id]) return WORDS[id].term;
@@ -673,30 +698,122 @@
       return r ? (r.dir === "F" ? r.prompt : r.answer) : id;
     }
 
+    // 오늘 · 최근 7일
+    var now = new Date(), todayK = dayKey(now), week = 0;
+    for (var i = 0; i < 7; i++) { var d = new Date(now); d.setDate(now.getDate() - i); week += byDay[dayKey(d)] || 0; }
+    var today = byDay[todayK] || 0;
+
+    // VOLUME 환산
+    var pages = L.attempts / PER_PAGE, mm = Math.ceil(pages) * SHEET_MM;
+
+    // 히트맵: 최근 26주, 일요일 시작 열
+    var WEEKS = 26, end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var start = new Date(end); start.setDate(end.getDate() - end.getDay() - (WEEKS - 1) * 7);
+    var cells = [], activeDays = 0;
+    for (var c = 0; c < WEEKS * 7; c++) {
+      var dd = new Date(start); dd.setDate(start.getDate() + c);
+      var key = dayKey(dd), n = byDay[key] || 0, future = dd > end;
+      if (n) activeDays++;
+      cells.push('<button class="hm l' + (future ? 'x' : heatLevel(n)) + (key === todayK ? ' today' : '') + '"' + (future ? ' disabled tabindex="-1" aria-hidden="true"' : ' data-day="' + key + '" data-n="' + n + '" aria-label="' + dayLabel(key) + ' ' + n + '문제"') + '></button>');
+    }
+
+    // 세트 지도
+    function setMap(code) {
+      var sets = DATA.filter(function (s) { return s.subject === code; });
+      var done = 0;
+      var tiles = sets.map(function (s) {
+        var st = setStats(s.id); if (st.status === "done") done++;
+        return '<a class="tile ' + st.status + '" href="#/set/' + s.id + '" aria-label="' + s.id + ' ' + STATUS_LABEL[st.status] + '"><span>' + s.id.slice(4) + '</span></a>';
+      }).join("");
+      return '<div class="map-row"><div class="map-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">DONE ' + done + ' / ' + sets.length + ' · 풀이 ' + fmt(subj[code] || 0) + '</span></div><div class="tiles">' + tiles + '</div></div>';
+    }
+
     app.innerHTML =
       '<div class="wrap">' +
         '<p class="eyebrow">02 · RECORD</p>' +
-        '<h1 class="h1">기록</h1>' +
+        '<div class="rec-hero">' +
+          '<div class="big-num">' + fmt(L.attempts) + '</div>' +
+          '<div class="sub">누적 문제 풀이</div>' +
+          '<div class="rec-sub">' +
+            '<div><div class="k">TODAY</div><div class="v">+' + fmt(today) + '</div></div>' +
+            '<div><div class="k">7 DAYS</div><div class="v">+' + fmt(week) + '</div></div>' +
+            '<div><div class="k">PAPER</div><div class="v">' + (L.attempts ? pages.toFixed(pages < 10 ? 1 : 0) : '0') + '<small> 장</small></div></div>' +
+          '</div>' +
+          '<p class="paper-note">지금까지 푼 문제를 인쇄하면 A4 ' + (L.attempts ? pages.toFixed(1) : '0') + '장' + (L.attempts ? ', 쌓으면 약 ' + mm.toFixed(1) + 'mm' : '') + '입니다.<br><span class="dim">한 장에 ' + PER_PAGE + '문제 기준</span></p>' +
+        '</div>' +
+
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">DAYS · 최근 26주 · 기록한 날 ' + activeDays + '일</p>' +
+          '<div class="heat" role="group" aria-label="날짜별 풀이 수">' + cells.join("") + '</div>' +
+          '<div class="heat-foot"><span id="hm-info" class="sub">' + dayLabel(todayK) + ' · ' + fmt(today) + '문제</span>' +
+            '<span class="heat-legend" aria-hidden="true"><i class="hm l0"></i><i class="hm l1"></i><i class="hm l2"></i><i class="hm l3"></i><i class="hm l4"></i></span></div>' +
+        '</section>' +
+
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">SETS</p>' + setMap("ENG") + setMap("HNJ") +
+          '<div class="legend"><span><i class="tile-l new"></i>NEW</span><span><i class="tile-l prog"></i>IN PROGRESS</span><span><i class="tile-l done"></i>DONE</span></div>' +
+        '</section>' +
+
         '<div class="record-stats">' +
-          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">정답·오답으로 판정된 제출 수' + '</div></div>' +
           '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
-          '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 P1에서 기준을 정한 뒤 표시합니다.</div></div>' +
-          '<div><div class="k">SKIPPED · SESSIONS</div><div class="v">' + fmt(L.skipped) + ' <span class="dim">·</span> ' + fmt(state.sessions.length) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
+          '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 기준을 정한 뒤 표시합니다.</div></div>' +
+          '<div><div class="k">SKIPPED</div><div class="v">' + fmt(L.skipped) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
+          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(state.sessions.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
         '</div>' +
-        '<hr>' +
-        '<p class="eyebrow">WORDS · ' + fmt(order.length) + '</p>' +
-        (order.length ? '<div class="wall">' + order.map(function (id) {
-          var t = termOf(id), h = /^HNJ/.test(id);
-          return '<span class="' + (h ? "hanja" : "en") + (seen[id] >= 5 ? " many" : "") + '" title="' + seen[id] + '회">' + esc(t) + '</span>';
-        }).join("") + '</div>' : '<div class="empty">아직 기록이 없습니다.</div>') +
-        '<hr>' +
-        '<p class="eyebrow">BACKUP</p>' +
-        '<div class="backup">' +
-          '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다.<br>브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
-          '<p class="sub" style="margin:0">' + (state.backup ? '마지막 백업: ' + new Date(state.backup.at).toLocaleString("ko-KR") + ' · 이후 +' + fmt(sinceBackup()) + '개' : '아직 백업한 적이 없습니다.') + '</p>' +
-          '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
-        '</div>' +
+
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">WORDS · ' + fmt(order.length) + ' · 눌러서 이력 보기</p>' +
+          (order.length ? '<div class="wall">' + order.map(function (id) {
+            var t = termOf(id), h = /^HNJ/.test(id);
+            return '<button class="w-item ' + (h ? "hanja" : "en") + (seen[id] >= 5 ? " many" : "") + '" data-word="' + esc(id) + '">' + esc(t) + '</button>';
+          }).join("") + '</div>' : '<div class="empty">아직 기록이 없습니다.</div>') +
+        '</section>' +
+
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">BACKUP</p>' +
+          '<div class="backup">' +
+            '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다.<br>브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
+            '<p class="sub" style="margin:0">' + (state.backup ? '마지막 백업: ' + new Date(state.backup.at).toLocaleString("ko-KR") + ' · 이후 +' + fmt(sinceBackup()) + '개' : '아직 백업한 적이 없습니다.') + '</p>' +
+            '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
+          '</div>' +
+        '</section>' +
       '</div>';
+
+    // 히트맵: 칸을 누르면 그날 기록
+    var info = $("#hm-info");
+    app.querySelectorAll(".heat [data-day]").forEach(function (b) {
+      b.onclick = function () {
+        app.querySelectorAll(".heat .sel").forEach(function (x) { x.classList.remove("sel"); });
+        b.classList.add("sel");
+        info.textContent = dayLabel(b.dataset.day) + " · " + fmt(+b.dataset.n) + "문제";
+      };
+    });
+    // 단어 이력
+    app.querySelectorAll("[data-word]").forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.word, rs = perWord[id] || [], w = WORDS[id];
+        var ok = rs.filter(function (r) { return r.result === "correct"; }).length;
+        var last = rs[rs.length - 1], recent = rs.slice(-20);
+        var correctMs = rs.filter(function (r) { return r.result === "correct" && r.durationMs; }).map(function (r) { return r.durationMs; });
+        var avg = correctMs.length ? correctMs.reduce(function (a, x) { return a + x; }, 0) / correctMs.length : null;
+        var isH = /^HNJ/.test(id);
+        openSheet(
+          '<p class="eyebrow mono-id" style="margin:0 0 8px">' + esc(id) + '</p>' +
+          '<div class="wd-term ' + (isH ? "hanja" : "en") + '">' + esc(termOf(id)) + '</div>' +
+          (w ? '<div class="sub">' + esc(w.meaning) + (w.alt ? ' · ' + esc(w.alt.join(", ")) : '') + '</div>' : '') +
+          '<div class="wd-stats">' +
+            '<div><div class="k">풀이</div><div class="v">' + rs.length + '</div></div>' +
+            '<div><div class="k">정답</div><div class="v">' + ok + '</div></div>' +
+            '<div><div class="k">정답 평균</div><div class="v">' + (avg == null ? '—' : (avg / 1000).toFixed(1) + '<small>초</small>') + '</div></div>' +
+          '</div>' +
+          '<div class="k" style="margin-top:16px">최근 ' + recent.length + '회 (왼쪽이 오래된 것)</div>' +
+          '<div class="wd-dots" aria-label="정답 ' + recent.filter(function (r) { return r.result === "correct"; }).length + ', 오답 ' + recent.filter(function (r) { return r.result === "wrong"; }).length + '">' +
+            recent.map(function (r) { return '<i class="' + (r.result === "correct" ? "o" : "x") + '" title="' + r.mode + ' · ' + new Date(r.at).toLocaleDateString("ko-KR") + '"></i>'; }).join("") + '</div>' +
+          '<div class="legend" style="margin-top:8px"><span><i style="background:#fff"></i>정답</span><span><i style="background:transparent;border:1px solid #8a8a8a"></i>오답</span></div>' +
+          (last ? '<p class="sub" style="margin:12px 0 0">마지막 풀이: ' + new Date(last.at).toLocaleString("ko-KR") + '</p>' : '')
+        );
+      };
+    });
 
     $("#export").onclick = exportData;
     $("#import").onchange = function (e) { var f = e.target.files[0]; if (f) importData(f); };
