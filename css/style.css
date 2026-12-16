@@ -494,3 +494,20 @@ a.mode { display: block; }
 .tbl th { color: var(--text); font-weight: 600; font-size: 12px; letter-spacing: .04em; border-top: 0; border-bottom: 1px solid var(--line-2); }
 .tbl td:first-child { color: var(--text); white-space: nowrap; }
 @media (max-width: 640px) { .toc ol { columns: 1; } .tbl td:first-child { white-space: normal; } }
+/* ── QA: 320px 대응 ──────────────────── */
+.startbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sb span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rec-sub { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rec-sub .k, .kv .k, .stats .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 360px) {
+  .top { padding-left: 12px; padding-right: 12px; }
+  .brand { font-size: 12px; letter-spacing: .02em; }
+  .topnav { gap: 10px; }
+  .topnav a { font-size: 10.5px; letter-spacing: .02em; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
+  .startbar { padding-left: 16px; padding-right: 16px; }
+  .sb b { font-size: 14px; }
+}
+.record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.record-stats .k { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .record-stats > div { padding: calc(var(--u)*2); } }

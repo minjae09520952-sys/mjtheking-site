@@ -2,7 +2,7 @@
 
 EFFORT VISIBLE. 노력을 보이게.
 
-개인용 P0 프로토타입입니다. 정적 사이트(HTML/CSS/JS)이고 GitHub Pages로 배포하며, 기록은 브라우저 localStorage에 저장합니다.
+개인용 P0 프로토타입입니다. 정적 사이트(HTML/CSS/JS)이고 GitHub Pages로 배포합니다. 풀이 기록·세션은 브라우저 IndexedDB(`plus_alpha` DB, `records`·`sessions` 저장소)에, 설정과 진행 중 세션은 localStorage에 저장합니다. localStorage는 용량(약 5MB)이 작아 기록이 1만 개를 넘으면 저장이 멈추므로 IndexedDB로 옮겼습니다(예전 기록은 처음 열 때 자동으로 옮김). 3만 개 기록에서 화면 전환 50ms 이하를 확인했습니다.
 
 ## 구조
 

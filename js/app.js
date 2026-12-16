@@ -15,14 +15,20 @@
   /* ── Storage ─────────────────────────────────────────── */
   var NS = "pa.v1.";
   function load(key, fallback) {
-    try { var v = localStorage.getItem(NS + key); return v ? JSON.parse(v) : fallback; }
-    catch (e) { return fallback; }
+    var v = null;
+    try { v = localStorage.getItem(NS + key); return v ? JSON.parse(v) : fallback; }
+    catch (e) {
+      // 깨진 값은 덮어쓰기 전에 따로 보관해 둔다 (복구 가능성 유지)
+      try { if (v) localStorage.setItem(NS + key + ".corrupt-" + Date.now(), v); } catch (x) {}
+      return fallback;
+    }
   }
   var storageOk = true;
   function save(key, value) {
     try { localStorage.setItem(NS + key, JSON.stringify(value)); }
-    catch (e) { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다.\n백업을 이용하세요."); } }
+    catch (e) { storageWarn(); }
   }
+  function storageWarn() { if (storageOk) { storageOk = false; toast("이 브라우저에서는 기록을 저장할 수 없습니다.\n백업을 이용하세요."); } }
 
   var DATA = (window.PA_DATA || []).slice().sort(function (a, b) {
     return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;   // ID에 과목·난이도·번호가 들어 있으므로 ID순 = 난이도순
@@ -31,13 +37,77 @@
   var WORDS = {}, WORD_SET = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
 
   var state = {
-    records: load("records", []),       // 풀이 기록
-    sessions: load("sessions", []),     // 끝난 세션 요약
+    records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
+    sessions: [],                       // 끝난 세션 요약 (IndexedDB)
     active: load("active", {}),         // setId -> 진행 중 세션
     ui: { subjectFilter: {}, play: null }
   };
+  /* ── 저장소 ─────────────────────────────────────────────
+   * 풀이 기록·세션은 IndexedDB에 한 건씩 저장한다. localStorage는 5MB 안팎이라
+   * 기록이 1만~1만5천 개를 넘으면 더 저장되지 않기 때문 (실측: 3만 개에서 초과).
+   * 바뀐 기록만 markDirty → persist() 때 한 번에 쓴다. IndexedDB가 없으면 예전처럼 localStorage. */
+  var IDB = null, dirty = { records: [], sessions: [] }, storageReady = false;
+  function markDirty(kind, obj) { if (IDB) dirty[kind].push(obj); }
+  function idbOpen() {
+    return new Promise(function (res) {
+      try {
+        if (!window.indexedDB) return res(null);
+        var rq = indexedDB.open("plus_alpha", 1);
+        rq.onupgradeneeded = function () {
+          var db = rq.result;
+          if (!db.objectStoreNames.contains("records")) db.createObjectStore("records", { keyPath: "id" });
+          if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
+        };
+        rq.onsuccess = function () { res(rq.result); };
+        rq.onerror = rq.onblocked = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+  }
+  function idbAll(store) {
+    return new Promise(function (res, rej) {
+      var rq = IDB.transaction(store, "readonly").objectStore(store).getAll();
+      rq.onsuccess = function () { res(rq.result || []); }; rq.onerror = function () { rej(rq.error); };
+    });
+  }
+  function flushIdb() {
+    if (!IDB) return Promise.resolve();
+    var jobs = ["records", "sessions"].map(function (k) {
+      if (!dirty[k].length) return Promise.resolve();
+      var items = dirty[k]; dirty[k] = [];
+      return new Promise(function (res) {
+        try {
+          var tx = IDB.transaction(k, "readwrite"), st = tx.objectStore(k);
+          items.forEach(function (o) { st.put(o); });
+          tx.oncomplete = function () { res(); };
+          tx.onerror = tx.onabort = function () { dirty[k] = items.concat(dirty[k]); storageWarn(); res(); };
+        } catch (e) { dirty[k] = items.concat(dirty[k]); storageWarn(); res(); }
+      });
+    });
+    return Promise.all(jobs);
+  }
+  function byAt(a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }
+  function initStorage() {
+    return idbOpen().then(function (db) {
+      if (!db) { state.records = load("records", []); state.sessions = load("sessions", []); return; }
+      IDB = db;
+      return Promise.all([idbAll("records"), idbAll("sessions")]).then(function (r) {
+        var recs = r[0], sess = r[1];
+        // 예전 버전(localStorage)에 있던 기록을 한 번 옮긴다
+        var lsR = load("records", null), lsS = load("sessions", null), moved = false;
+        if (lsR && lsR.length) { var h = {}; recs.forEach(function (x) { h[x.id] = 1; }); lsR.forEach(function (x) { if (x && x.id && !h[x.id]) { recs.push(x); markDirty("records", x); } }); moved = true; }
+        if (lsS && lsS.length) { var hs = {}; sess.forEach(function (x) { hs[x.id] = 1; }); lsS.forEach(function (x) { if (x && x.id && !hs[x.id]) { sess.push(x); markDirty("sessions", x); } }); moved = true; }
+        recs.sort(byAt);
+        sess.sort(function (a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; });
+        state.records = recs; state.sessions = sess;
+        if (moved) return flushIdb().then(function () {
+          if (!dirty.records.length && !dirty.sessions.length) { try { localStorage.removeItem(NS + "records"); localStorage.removeItem(NS + "sessions"); } catch (e) {} }
+        });
+      });
+    }).catch(function () { IDB = null; state.records = load("records", []); state.sessions = load("sessions", []); });
+  }
   function persist() {
-    save("records", state.records); save("sessions", state.sessions); save("active", state.active);
+    if (IDB) flushIdb(); else { save("records", state.records); save("sessions", state.sessions); }
+    save("active", state.active);
     requestPersist();
   }
   state.backup = load("backup", null);   // { at, count } — 마지막 내보내기 시점
@@ -278,6 +348,7 @@
   /* ── Router ──────────────────────────────────────────── */
   var app = $("#app");
   function route() {
+    if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
     var h = location.hash.replace(/^#\/?/, "").split("/");
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
     if (h[0] !== "play") { state.ui.play = null; setKeys(null); }
@@ -531,7 +602,7 @@
       at: new Date().toISOString(), durationMs: ms
     };
     if (authUser) r.uid = authUser.id;            // 계정 기록 표시 (로그인하지 않았으면 이 기기 전용)
-    state.records.push(r); s.recordIds.push(r.id);
+    state.records.push(r); markDirty("records", r); s.recordIds.push(r.id);
     s.index++; persist();
   }
 
@@ -545,7 +616,7 @@
       total: s.queue.length
     };
     if (authUser) summary.uid = authUser.id;
-    state.sessions.push(summary); delete state.active[s.setId]; persist();
+    state.sessions.push(summary); markDirty("sessions", summary); delete state.active[s.setId]; persist(); save("playing", null);
     scheduleSync(1500);
     setKeys(null); go("#/result/" + s.id, true);   // 뒤로가기 시 끝난 문제 화면이 아니라 세트 화면으로
   }
@@ -557,6 +628,8 @@
 
   function viewPlay() {
     var s = state.ui.play;
+    if (!s) { var k = load("playing", null); if (k && state.active[k]) s = state.ui.play = state.active[k]; }   // 새로고침해도 이어서
+    if (s) save("playing", s.review ? reviewKey(s.review.subject, s.review.setId) : s.setId);
     if (!s) { location.hash = "#/problems"; return; }
     if (s.index >= s.queue.length) { finishSession(s); return; }
     var p = s.queue[s.index], t0 = performance.now(), revealed = false, busy = false;
@@ -852,14 +925,15 @@
     else if (/^#\/(login|register)/.test(location.hash)) go("#/account", true);
     else route();
   }
+  var whenReady = initStorage().then(function () { storageReady = true; });
   if (sb) {
-    sb.auth.onAuthStateChange(function (event, session) {
+    sb.auth.onAuthStateChange(function (event, session) { whenReady.then(function () {
       var u = session ? session.user : null;
       if (event === "SIGNED_IN" && u && (!authUser || authUser.id !== u.id)) { setTimeout(function () { onSignedIn(u); }, 0); return; }
       if (event === "SIGNED_OUT") { authUser = null; navAuth(); return; }
       if (u) { authUser = u; navAuth(); }
-    });
-    sb.auth.getSession().then(function (r) {
+    }); });
+    sb.auth.getSession().then(function (r) { return whenReady.then(function () { return r; }); }).then(function (r) {
       authReady = true;
       var u = r.data && r.data.session ? r.data.session.user : null;
       if (u && !authUser) onSignedIn(u); else navAuth();
@@ -1117,8 +1191,8 @@
   }
   function claimGuest() {
     var id = authUser.id;
-    state.records.forEach(function (r) { if (!r.uid) r.uid = id; });
-    state.sessions.forEach(function (x) { if (!x.uid) x.uid = id; });
+    state.records.forEach(function (r) { if (!r.uid) { r.uid = id; markDirty("records", r); } });
+    state.sessions.forEach(function (x) { if (!x.uid) { x.uid = id; markDirty("sessions", x); } });
     persist(); syncNow();
   }
 
@@ -1138,7 +1212,8 @@
         return { user_id: authUser.id, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
       }), { onConflict: "user_id,id", ignoreDuplicates: true }).then(function (r) {
         if (r.error) throw r.error;
-        part.forEach(function (x) { x._s = 1; }); persist();
+        var kind = table === "pa_records" ? "records" : "sessions";
+        part.forEach(function (x) { x._s = 1; markDirty(kind, x); }); persist();
         return next();
       });
     }
@@ -1176,14 +1251,14 @@
         res[0].forEach(function (row) {
           if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
           if (have[row.id]) return;
-          var r = row.data || {}; r.id = row.id; r.uid = uid; r._s = 1; state.records.push(r); have[row.id] = 1; added++;
+          var r = row.data || {}; r.id = row.id; r.uid = uid; r._s = 1; state.records.push(r); markDirty("records", r); have[row.id] = 1; added++;
         });
         res[1].forEach(function (row) {
           if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
           if (haveS[row.id]) return;
-          var x = row.data || {}; x.id = row.id; x.uid = uid; x._s = 1; state.sessions.push(x); haveS[row.id] = 1;
+          var x = row.data || {}; x.id = row.id; x.uid = uid; x._s = 1; state.sessions.push(x); markDirty("sessions", x); haveS[row.id] = 1;
         });
-        if (added) state.records.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        if (added) state.records.sort(byAt);
         persist();
         meta.pulledAt = maxAt; meta.lastSync = new Date().toISOString(); saveSyncMeta(meta);
         sync.status = "ok"; sync.at = meta.lastSync;
@@ -1419,13 +1494,16 @@
         var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; }).map(function (r) { delete r._s; return r; });
         var haveS = {}; state.sessions.forEach(function (s) { haveS[s.id] = 1; });
         var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; }).map(function (x) { delete x._s; return x; });
-        state.records = state.records.concat(addR).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        state.records = state.records.concat(addR).sort(byAt);
         state.sessions = state.sessions.concat(addS);
+        addR.forEach(function (x) { markDirty("records", x); }); addS.forEach(function (x) { markDirty("sessions", x); });
         persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복은 제외했습니다."); viewRecord();
       } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
     };
     rd.readAsText(file);
   }
 
-  route();
+  app.innerHTML = '<div class="wrap"><p class="sub">불러오는 중…</p></div>';
+  whenReady.then(route);
+  window.addEventListener("pagehide", function () { flushIdb(); });
 })();
