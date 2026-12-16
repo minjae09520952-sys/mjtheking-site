@@ -864,6 +864,57 @@
       .then(function (r) { if (r.error) toast("로그인을 시작하지 못했습니다.\n" + r.error.message); });
   }
 
+  /* 구글 로그인: Google 자체 버튼(GIS)으로 ID 토큰을 받아 Supabase에 넘긴다.
+   * 이렇게 하면 구글 계정 선택 화면에 supabase.co 주소 대신 우리 사이트(mjtheking.site)가 나온다.
+   * GIS를 못 불러오면 기존 리디렉트 방식 버튼으로 대신한다. */
+  var gisLoad = null;
+  function loadGIS() {
+    if (window.google && google.accounts && google.accounts.id) return Promise.resolve(true);
+    if (gisLoad) return gisLoad;
+    gisLoad = new Promise(function (res) {
+      var sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+      var t = setTimeout(function () { res(false); }, 5000);
+      sc.onload = function () { clearTimeout(t); res(!!(window.google && google.accounts && google.accounts.id)); };
+      sc.onerror = function () { clearTimeout(t); gisLoad = null; res(false); };
+      document.head.appendChild(sc);
+    });
+    return gisLoad;
+  }
+  function sha256hex(str) {
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)).then(function (buf) {
+      return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    });
+  }
+  function mountGoogle(el, withConsent) {
+    if (!el || !sb) return;
+    var fallback = function () {
+      el.innerHTML = '<button class="btn login-btn" type="button">구글로 계속하기</button>';
+      el.firstChild.onclick = function () {
+        if (withConsent) try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
+        signIn("google");
+      };
+    };
+    if (!CFG.googleClientId || !(window.crypto && crypto.subtle)) return fallback();
+    el.innerHTML = '<div class="gsi-wait sub">구글 로그인 준비 중…</div>';
+    var raw = Array.from(crypto.getRandomValues(new Uint8Array(32))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    Promise.all([loadGIS(), sha256hex(raw)]).then(function (r) {
+      if (!r[0] || !el.isConnected) return el.isConnected && fallback();
+      google.accounts.id.initialize({
+        client_id: CFG.googleClientId, nonce: r[1], ux_mode: "popup", auto_select: false, itp_support: true,
+        callback: function (resp) {
+          if (withConsent) try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
+          sb.auth.signInWithIdToken({ provider: "google", token: resp.credential, nonce: raw }).then(function (x) {
+            if (x.error) { toast("구글 로그인에 실패했습니다.\n" + x.error.message); return; }
+            try { sessionStorage.setItem("pa.afterLogin", "#/account"); } catch (e) {}
+            onSignedIn(x.data.user);
+          });
+        }
+      });
+      el.innerHTML = "";
+      google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", locale: "ko", logo_alignment: "center", width: Math.min(400, Math.max(200, el.clientWidth || 320)) });
+    });
+  }
+
   var loginState = { tab: "login", age: null, terms: false, email: "" };
   var AUTH_ERR = {
     "Invalid login credentials": "이메일 또는 비밀번호가 맞지 않습니다.",
@@ -893,7 +944,7 @@
         '<p class="form-err" id="l-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (sb ? '' : ' disabled') + '>로그인</button>' +
         '<p class="sub" style="margin:8px 0 0">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' +
-      '</form></section>';
+      '</form>' + ((CFG.providers || {}).google ? '<div class="or">또는</div><div class="gsi-box" id="gsi-login"></div>' : '') + '</section>';
     } else {
       html += '<section class="rec-sec"><p class="eyebrow">1 · 나이 확인</p>' +
         '<div class="opts"><div class="row" role="group" aria-label="나이">' +
@@ -917,7 +968,7 @@
             (L.terms ? '' : '<p class="sub" style="margin:8px 0 0">약관에 동의하면 가입 버튼이 켜집니다.</p>') +
           '</form>' +
           '<div class="login-btns" style="margin-top:16px">' +
-            (P.google ? '<button class="btn login-btn" data-provider="google"' + (L.terms && sb ? '' : ' disabled') + '>구글로 계속하기</button>' : '') +
+            (P.google ? (L.terms ? '<div class="or">또는</div><div class="gsi-box" id="gsi-signup"></div>' : '<div class="or">또는</div><button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
             (P.kakao ? '<button class="btn login-btn" data-provider="kakao"' + (L.terms && sb ? '' : ' disabled') + '>카카오로 계속하기</button>' : '') +
           '</div></section>';
       }
@@ -928,6 +979,8 @@
     app.querySelectorAll("[data-tab]").forEach(function (b) { b.onclick = function () { L.tab = b.dataset.tab; viewLogin(); }; });
     app.querySelectorAll("[data-age]").forEach(function (b) { b.onclick = function () { L.age = b.dataset.age; viewLogin(); }; });
     var t = $("#terms"); if (t) t.onchange = function () { var em = $("#s-email"); if (em) L.email = em.value; L.terms = t.checked; viewLogin(); };
+    mountGoogle($("#gsi-login"), false);
+    mountGoogle($("#gsi-signup"), true);
     app.querySelectorAll("[data-provider]").forEach(function (b) {
       b.onclick = function () {
         try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}

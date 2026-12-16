@@ -76,6 +76,7 @@ CREATE, 숙달 판정, 자동 주관식 채점, 실물 기록 PDF, 계정·랭�
 
 - 설정: `js/config.js` (Project URL, publishable 키, 켜진 로그인 방법, 운영자 이메일). **secret / service_role 키는 절대 넣지 않는다.**
 - supabase-js 2.120.1을 jsDelivr에서 SRI 고정으로 불러온다. 못 불러와도 사이트는 로그인 없이 그대로 동작한다.
+- 구글 로그인은 Google 자체 버튼(GIS) → ID 토큰 → `signInWithIdToken`(nonce: Google엔 SHA-256 해시, Supabase엔 원본). 계정 선택 화면에 supabase.co 대신 mjtheking.site가 나온다. GIS를 못 불러오면 리디렉트 방식으로 대체.
 - 지금 켜진 방법: 이메일 + 비밀번호 (Supabase에서 Confirm email 꺼 둠 — 메일 발송 서버(SMTP) 붙이기 전까지). 구글·카카오는 콘솔 설정 후 `providers`에서 켬.
 - 흐름: [로그인] 이메일·비밀번호 / [가입하기] 나이 확인 → (만 14세 이상) 약관 동의 → 이메일·비밀번호. 동의 기록은 사용자 메타데이터 `age_14plus`, `terms_agreed_at`, `terms_version`.
 - 만 14세 미만: 보호자 동의(시행령 제17조의2 이메일 방식) 절차 준비 중. 그동안 로그인 없이 이용.
