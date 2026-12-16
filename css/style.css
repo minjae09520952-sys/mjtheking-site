@@ -478,3 +478,19 @@ a.mode { display: block; }
   .topnav { gap: calc(var(--u)*1.5); }
   .topnav a { font-size: 11px; letter-spacing: .04em; }
 }
+/* ── 정책 문서 ─────────────────────────── */
+.policy ul, .policy ol { color: var(--sub); line-height: 1.75; padding-left: 1.3em; margin: 0 0 var(--u); }
+.policy li + li { margin-top: 6px; }
+.policy b { color: var(--text); font-weight: 600; }
+.policy .h2 { scroll-margin-top: 16px; }
+.toc { border: 1px solid var(--line); padding: calc(var(--u)*2) calc(var(--u)*2.5); margin: calc(var(--u)*3) 0; }
+.toc ol { margin: 0; columns: 2; column-gap: calc(var(--u)*3); font-size: 14px; }
+.toc li { break-inside: avoid; }
+.toc a { text-decoration: none; color: var(--sub); }
+.toc a:hover { color: var(--text); }
+.tbl { overflow-x: auto; margin: calc(var(--u)*1.5) 0 calc(var(--u)*2); }
+.tbl table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 420px; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 10px 12px; border-top: 1px solid var(--line); color: var(--sub); line-height: 1.6; }
+.tbl th { color: var(--text); font-weight: 600; font-size: 12px; letter-spacing: .04em; border-top: 0; border-bottom: 1px solid var(--line-2); }
+.tbl td:first-child { color: var(--text); white-space: nowrap; }
+@media (max-width: 640px) { .toc ol { columns: 1; } .tbl td:first-child { white-space: normal; } }
