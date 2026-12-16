@@ -5,6 +5,6 @@
 window.PA_CONFIG = {
   supabaseUrl: "https://qhpggzeaqzktkpdxxdhd.supabase.co",
   supabaseKey: "sb_publishable_GZPvKGnyixmX5WaPndj0ZQ_GaI2OBcK",
-  providers: { google: true, kakao: false },   // 카카오는 설정을 마친 뒤 true
+  providers: { email: true, google: false, kakao: false },   // 구글·카카오는 각 콘솔 설정을 마친 뒤 true
   operatorEmail: ""                              // 운영자 연락 이메일 (개인정보처리방침·보호자 동의용) — 받으면 채움
 };

@@ -453,3 +453,13 @@ a.mode { display: block; }
 .policy .h2 { margin-top: calc(var(--u)*4); font-size: 17px; }
 .policy p { color: var(--sub); line-height: 1.7; }
 @media (max-width: 400px) { .topnav { gap: calc(var(--u)*2); } .topnav a { font-size: 12px; letter-spacing: .06em; } }
+
+.auth-form { display: grid; gap: calc(var(--u)*2); }
+.fld { display: grid; gap: 6px; }
+.fld > span { font-size: 13px; color: var(--sub); }
+.fld small { color: var(--dim); margin-left: 4px; }
+.fld input { min-height: 52px; padding: 0 calc(var(--u)*2); background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius); color: var(--text); font-size: 16px; outline: none; }
+.fld input:focus { border-color: var(--text); }
+.form-err { margin: 0; min-height: 0; color: #fff; font-size: 14px; white-space: pre-line; }
+.form-err:empty { display: none; }
+.form-err:not(:empty) { border-left: 2px solid #fff; padding-left: 10px; }
