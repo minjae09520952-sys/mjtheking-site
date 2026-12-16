@@ -530,6 +530,7 @@
       grading: s.mode === "RECALL" ? "self" : "auto",
       at: new Date().toISOString(), durationMs: ms
     };
+    if (authUser) r.uid = authUser.id;            // 계정 기록 표시 (로그인하지 않았으면 이 기기 전용)
     state.records.push(r); s.recordIds.push(r.id);
     s.index++; persist();
   }
@@ -543,7 +544,9 @@
       skipped: recs.filter(function (r) { return r.result === "skipped"; }).length,
       total: s.queue.length
     };
+    if (authUser) summary.uid = authUser.id;
     state.sessions.push(summary); delete state.active[s.setId]; persist();
+    scheduleSync(1500);
     setKeys(null); go("#/result/" + s.id, true);   // 뒤로가기 시 끝난 문제 화면이 아니라 세트 화면으로
   }
 
@@ -841,6 +844,7 @@
     afterLogin();
   }
   function afterLogin() {
+    setTimeout(function () { claimThenSync(); }, 300);
     var back = null; try { back = sessionStorage.getItem("pa.afterLogin"); sessionStorage.removeItem("pa.afterLogin"); } catch (e) {}
     if (!consentOk(authUser)) { go("#/login/consent", true); return; }   // 동의 기록 없이 들어온 경우
     var msg = "로그인했습니다."; try { msg = sessionStorage.getItem("pa.authMsg") || msg; sessionStorage.removeItem("pa.authMsg"); } catch (e) {}
@@ -1064,17 +1068,146 @@
       '</div>' +
       '<p style="margin:0">' + esc(m.full_name || m.name || "") + '</p>' +
       '<p class="sub" style="margin:4px 0 0">' + esc(u.email || "이메일 없음") + '</p>' +
-      '<section class="rec-sec"><p class="eyebrow">기록</p>' +
-        '<p class="sub" style="margin:0">지금은 기록이 이 기기에만 저장됩니다.<br>계정에 기록을 저장하고 여러 기기에서 이어 쓰는 기능은 다음 단계에서 붙입니다.</p></section>' +
+      '<section class="rec-sec"><p class="eyebrow">SYNC · 기록 동기화</p><div id="sync-box"></div></section>' +
       '<section class="rec-sec"><div class="btn-row"><button class="btn" id="logout">로그아웃</button></div>' +
         '<p class="sub" style="margin:12px 0 0">로그아웃해도 이 기기에 저장된 기록은 그대로 남습니다.</p></section>' +
       '<p class="sub"><a href="privacy.html">개인정보처리방침</a> · <a href="terms.html">이용약관</a></p>' +
       '</div>';
+    drawSyncBox();
     $("#logout").onclick = function () {
       ask({ lines: ["로그아웃할까요?"], note: "이 기기에 저장된 기록은 그대로 남습니다.", confirm: "로그아웃",
         onConfirm: function () { sb.auth.signOut().then(function () { authUser = null; navAuth(); toast("로그아웃했습니다."); go("#/", true); }); } });
     };
   }
+
+  /* ── SYNC: 계정 기록 동기화 ─────────────────────────────
+   * 서버 표: pa_records(user_id, id, at, data), pa_sessions(user_id, id, at, data). 행 수준 보안으로 본인 것만.
+   * 기록은 바뀌지 않으므로 "없는 것만 올리기 + 새로 생긴 것만 받기"로 충분하다.
+   *  - 올리기: uid가 내 계정이고 아직 안 올린(_s 없음) 기록 → upsert(중복 무시)
+   *  - 받기: 마지막으로 받은 시각 이후 서버에 생긴 기록 → 로컬에 없는 것만 추가
+   * 로그인하지 않고 쌓은 기록(uid 없음)은 로그인할 때 계정에 넣을지 먼저 묻는다. */
+  var SYNC_BATCH = 500, syncing = false, syncTimer = null;
+  var sync = { status: "idle", msg: "", at: null };
+  function syncMeta() { var all = load("sync", {}); return all[authUser.id] || {}; }
+  function saveSyncMeta(m) { var all = load("sync", {}); all[authUser.id] = m; save("sync", all); }
+  function scheduleSync(ms) { if (!sb || !authUser) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms || 2000); }
+  function guestRecords() { return state.records.filter(function (r) { return !r.uid; }); }
+  function mineCount() { var id = authUser && authUser.id; return state.records.filter(function (r) { return r.uid === id; }).length; }
+
+  function claimThenSync() {
+    if (!sb || !authUser) return;
+    var g = guestRecords(), meta = syncMeta();
+    if (!g.length || meta.guestAsked) return syncNow();
+    ask({
+      lines: ["이 기기에 로그인 전에 푼 기록이 " + fmt(g.length) + "개 있습니다.", "이 계정에 저장할까요?"],
+      note: "저장하면 다른 기기에서도 이 기록을 볼 수 있습니다.\n저장하지 않아도 이 기기에서는 그대로 보입니다.",
+      cancel: "저장 안 함", confirm: "계정에 저장",
+      onConfirm: function () { claimGuest(); }
+    });
+    meta.guestAsked = true; saveSyncMeta(meta);
+    setTimeout(syncNow, 0);
+  }
+  function claimGuest() {
+    var id = authUser.id;
+    state.records.forEach(function (r) { if (!r.uid) r.uid = id; });
+    state.sessions.forEach(function (x) { if (!x.uid) x.uid = id; });
+    persist(); syncNow();
+  }
+
+  function syncErr(e) {
+    var m = (e && (e.message || e.msg)) || String(e || "");
+    if (/does not exist|Could not find the table|PGRST205|42P01/i.test(m)) return "서버에 기록 표가 아직 없습니다. (운영 설정 필요)";
+    if (/Failed to fetch|NetworkError|network/i.test(m)) return "인터넷 연결을 확인해 주세요.";
+    return "동기화하지 못했습니다. " + m;
+  }
+  function push(table, rows) {
+    var i = 0;
+    function next() {
+      if (i >= rows.length) return Promise.resolve();
+      var part = rows.slice(i, i + SYNC_BATCH); i += SYNC_BATCH;
+      return sb.from(table).upsert(part.map(function (x) {
+        var d = Object.assign({}, x); delete d._s;
+        return { user_id: authUser.id, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
+      }), { onConflict: "user_id,id", ignoreDuplicates: true }).then(function (r) {
+        if (r.error) throw r.error;
+        part.forEach(function (x) { x._s = 1; }); persist();
+        return next();
+      });
+    }
+    return next();
+  }
+  function pull(table, since) {
+    var out = [], from = 0, PAGE = 1000;
+    function page() {
+      var q = sb.from(table).select("id,data,created_at").order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, from + PAGE - 1);
+      if (since) q = q.gte("created_at", since);
+      return q.then(function (r) {
+        if (r.error) throw r.error;
+        out = out.concat(r.data || []);
+        if ((r.data || []).length === PAGE) { from += PAGE; return page(); }
+        return out;
+      });
+    }
+    return page();
+  }
+  function syncNow() {
+    if (!sb || !authUser || syncing) return Promise.resolve();
+    syncing = true; sync.status = "busy"; sync.msg = ""; drawSyncBox();
+    var uid = authUser.id, meta = syncMeta();
+    var upR = state.records.filter(function (r) { return r.uid === uid && !r._s; });
+    var upS = state.sessions.filter(function (x) { return x.uid === uid && !x._s; });
+    // 서버 시계 기준 최근 받은 시각에서 1분 여유를 두고 다시 받는다 (중복은 id로 거른다)
+    var since = meta.pulledAt ? new Date(Date.parse(meta.pulledAt) - 60000).toISOString() : null;
+    var added = 0;
+    return push("pa_records", upR).then(function () { return push("pa_sessions", upS); })
+      .then(function () { return Promise.all([pull("pa_records", since), pull("pa_sessions", since)]); })
+      .then(function (res) {
+        var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
+        var haveS = {}; state.sessions.forEach(function (x) { haveS[x.id] = 1; });
+        var maxAt = meta.pulledAt || null;
+        res[0].forEach(function (row) {
+          if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
+          if (have[row.id]) return;
+          var r = row.data || {}; r.id = row.id; r.uid = uid; r._s = 1; state.records.push(r); have[row.id] = 1; added++;
+        });
+        res[1].forEach(function (row) {
+          if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
+          if (haveS[row.id]) return;
+          var x = row.data || {}; x.id = row.id; x.uid = uid; x._s = 1; state.sessions.push(x); haveS[row.id] = 1;
+        });
+        if (added) state.records.sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        persist();
+        meta.pulledAt = maxAt; meta.lastSync = new Date().toISOString(); saveSyncMeta(meta);
+        sync.status = "ok"; sync.at = meta.lastSync;
+        sync.msg = (upR.length ? "올림 " + fmt(upR.length) + "개" : "") + (upR.length && added ? " · " : "") + (added ? "받음 " + fmt(added) + "개" : "");
+        if (added && !/^#\/play/.test(location.hash)) route();
+      })
+      .catch(function (e) { sync.status = "err"; sync.msg = syncErr(e); })
+      .then(function () { syncing = false; drawSyncBox(); });
+  }
+  function drawSyncBox() {
+    var box = $("#sync-box"); if (!box || !authUser) return;
+    var meta = syncMeta(), g = guestRecords().length, mine = mineCount();
+    var notSent = state.records.filter(function (r) { return r.uid === authUser.id && !r._s; }).length;
+    box.innerHTML =
+      '<div class="kv acc-kv">' +
+        '<div><div class="k">ACCOUNT RECORDS</div><div class="v sm">' + fmt(mine) + '</div></div>' +
+        '<div><div class="k">NOT SENT</div><div class="v sm">' + fmt(notSent) + '</div></div>' +
+      '</div>' +
+      '<p class="sub" style="margin:0">' +
+        (sync.status === "busy" ? "동기화 중…" :
+         sync.status === "err" ? esc(sync.msg) :
+         meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + '</p>' +
+      '<div class="btn-row" style="margin-top:16px"><button class="btn solid" id="sync-now"' + (syncing ? ' disabled' : '') + '>지금 동기화</button>' +
+        (g ? '<button class="btn" id="sync-claim">로그인 전 기록 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
+      '<p class="sub" style="margin:12px 0 0">문제를 다 풀 때마다 자동으로 동기화됩니다.<br>다른 기기에서 같은 계정으로 로그인하면 기록이 합쳐집니다.</p>';
+    $("#sync-now").onclick = function () { syncNow(); };
+    var c = $("#sync-claim"); if (c) c.onclick = function () {
+      ask({ lines: ["로그인 전 기록 " + fmt(g) + "개를", "이 계정에 저장할까요?"], confirm: "계정에 저장", onConfirm: claimGuest });
+    };
+  }
+  window.addEventListener("online", function () { scheduleSync(1000); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") scheduleSync(1500); });
 
   function viewPolicy(kind) {
     var op = CFG.operatorEmail ? esc(CFG.operatorEmail) : "[운영자 연락 이메일 — 작성 예정]";
@@ -1274,9 +1407,9 @@
         var d = JSON.parse(rd.result);
         if (d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
         var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
-        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; });
+        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; }).map(function (r) { delete r._s; return r; });
         var haveS = {}; state.sessions.forEach(function (s) { haveS[s.id] = 1; });
-        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; });
+        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; }).map(function (x) { delete x._s; return x; });
         state.records = state.records.concat(addR).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
         state.sessions = state.sessions.concat(addS);
         persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복은 제외했습니다."); viewRecord();
