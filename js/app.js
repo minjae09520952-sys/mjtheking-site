@@ -769,7 +769,7 @@
           }).join("") + '</div>' +
           '<p class="sub" style="margin:16px 0 0">맞히면 오른쪽 상자로 한 칸, 틀리거나 건너뛰면 맨 왼쪽으로 돌아갑니다.<br>복습할 때가 되기 전에 또 맞힌 것은 올라가지 않습니다.</p>' +
         '</section>' +
-        (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">이번 복습 ' + n + '개</p><div class="wall">' +
+        (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">이번 복습 ' + n + '개</p><div class="wall rv-words">' +
           ids.map(function (id) { return '<span class="' + (isH ? "hanja w-item" : "w-item") + '">' + esc(WORDS[id].term) + '</span>'; }).join("") + '</div></section>'
           : '<div class="empty">' + (ri.seen ? '지금은 복습할 단어가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 단어가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 단어가 쌓입니다.') + '</div>') +
         '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION</span>' +
