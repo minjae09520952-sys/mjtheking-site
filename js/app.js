@@ -289,8 +289,8 @@
       case "record": viewRecord(); break;
       case "login": viewLogin(h[1] || null); break;
       case "account": viewAccount(); break;
-      case "privacy": viewPolicy("privacy"); break;
-      case "terms": viewPolicy("terms"); break;
+      case "privacy": location.replace("privacy.html"); return;
+      case "terms": location.replace("terms.html"); return;
       case "review": viewReview((h[1] || "eng").toUpperCase(), h[2] ? decodeURIComponent(h[2]) : null); break;
       default: viewHome();
     }
@@ -907,7 +907,7 @@
       } else if (L.age === "14+") {
         html += '<section class="rec-sec"><p class="eyebrow">2 · 약관 동의</p>' +
           '<label class="check"><input type="checkbox" id="terms"' + (L.terms ? ' checked' : '') + '>' +
-          '<span><a href="#/terms">이용약관</a>과 <a href="#/privacy">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>' +
+          '<span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>' +
           '<section class="rec-sec"><p class="eyebrow">3 · 계정 만들기</p><form id="f-signup" class="auth-form" novalidate>' +
             '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
             '<label class="fld"><span>비밀번호 <small>8자 이상</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" required></label>' +
@@ -980,7 +980,7 @@
       '<p class="sub" style="margin-top:12px">계정을 쓰기 전에 두 가지를 확인해 주세요.</p>' +
       '<section class="rec-sec">' +
         '<label class="check"><input type="checkbox" id="c-age"><span>만 14세 이상입니다.</span></label>' +
-        '<label class="check"><input type="checkbox" id="c-terms"><span><a href="#/terms">이용약관</a>과 <a href="#/privacy">개인정보 수집·이용</a>에 동의합니다.</span></label>' +
+        '<label class="check"><input type="checkbox" id="c-terms"><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다.</span></label>' +
         '<div class="btn-row" style="margin-top:20px"><button class="btn" id="c-no">만 14세 미만이에요</button><button class="btn solid" id="c-ok" disabled>확인</button></div>' +
       '</section></div>';
     var upd = function () { agreed = $("#c-age").checked && $("#c-terms").checked; $("#c-ok").disabled = !agreed; };
@@ -1013,7 +1013,7 @@
         '<p class="sub" style="margin:0">지금은 기록이 이 기기에만 저장됩니다.<br>계정에 기록을 저장하고 여러 기기에서 이어 쓰는 기능은 다음 단계에서 붙입니다.</p></section>' +
       '<section class="rec-sec"><div class="btn-row"><button class="btn" id="logout">로그아웃</button></div>' +
         '<p class="sub" style="margin:12px 0 0">로그아웃해도 이 기기에 저장된 기록은 그대로 남습니다.</p></section>' +
-      '<p class="sub"><a href="#/privacy">개인정보처리방침</a> · <a href="#/terms">이용약관</a></p>' +
+      '<p class="sub"><a href="privacy.html">개인정보처리방침</a> · <a href="terms.html">이용약관</a></p>' +
       '</div>';
     $("#logout").onclick = function () {
       ask({ lines: ["로그아웃할까요?"], note: "이 기기에 저장된 기록은 그대로 남습니다.", confirm: "로그아웃",
