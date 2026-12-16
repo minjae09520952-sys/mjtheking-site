@@ -844,7 +844,7 @@
     afterLogin();
   }
   function afterLogin() {
-    setTimeout(function () { claimThenSync(); }, 300);
+    if (consentOk(authUser)) setTimeout(function () { claimThenSync(); }, 300);   // 동의 확인이 끝난 계정만 동기화
     var back = null; try { back = sessionStorage.getItem("pa.afterLogin"); sessionStorage.removeItem("pa.afterLogin"); } catch (e) {}
     if (!consentOk(authUser)) { go("#/login/consent", true); return; }   // 동의 기록 없이 들어온 경우
     var msg = "로그인했습니다."; try { msg = sessionStorage.getItem("pa.authMsg") || msg; sessionStorage.removeItem("pa.authMsg"); } catch (e) {}
@@ -1048,6 +1048,7 @@
       sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } }).then(function (r) {
         if (r.error) { toast("저장하지 못했습니다.\n다시 시도해 주세요."); return; }
         authUser = r.data.user; go("#/account", true);
+        setTimeout(function () { claimThenSync(); }, 300);
       });
     };
     $("#c-no").onclick = function () {
@@ -1090,17 +1091,24 @@
   var sync = { status: "idle", msg: "", at: null };
   function syncMeta() { var all = load("sync", {}); return all[authUser.id] || {}; }
   function saveSyncMeta(m) { var all = load("sync", {}); all[authUser.id] = m; save("sync", all); }
-  function scheduleSync(ms) { if (!sb || !authUser) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms || 2000); }
+  function scheduleSync(ms) { if (!sb || !authUser || !consentOk(authUser)) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms || 2000); }
   function guestRecords() { return state.records.filter(function (r) { return !r.uid; }); }
-  function mineCount() { var id = authUser && authUser.id; return state.records.filter(function (r) { return r.uid === id; }).length; }
+  // 화면에 보이는 숫자는 RECORD와 같은 기준(정답·오답 제출 수). 건너뛴 기록은 따로 센다.
+  function solvedOf(list) { return list.filter(isAttempt).length; }
+  function mineCount() { var id = authUser && authUser.id; return solvedOf(state.records.filter(function (r) { return r.uid === id; })); }
+  function guestLine(g) {
+    var n = solvedOf(g), k = g.length - n;
+    return { n: n, note: k ? "건너뛴 문제 " + fmt(k) + "개의 기록도 함께 저장됩니다." : "" };
+  }
 
   function claimThenSync() {
-    if (!sb || !authUser) return;
+    if (!sb || !authUser || !consentOk(authUser)) return;
     var g = guestRecords(), meta = syncMeta();
     if (!g.length || meta.guestAsked) return syncNow();
+    var gl = guestLine(g);
     ask({
-      lines: ["이 기기에 로그인 전에 푼 기록이 " + fmt(g.length) + "개 있습니다.", "이 계정에 저장할까요?"],
-      note: "저장하면 다른 기기에서도 이 기록을 볼 수 있습니다.\n저장하지 않아도 이 기기에서는 그대로 보입니다.",
+      lines: ["이 기기에 로그인 전에 푼 문제가 " + fmt(gl.n) + "개 있습니다.", "이 계정에 저장할까요?"],
+      note: (gl.note ? gl.note + "\n" : "") + "저장하면 다른 기기에서도 이 기록을 볼 수 있습니다.\n저장하지 않아도 이 기기에서는 그대로 보입니다.",
       cancel: "저장 안 함", confirm: "계정에 저장",
       onConfirm: function () { claimGuest(); }
     });
@@ -1151,7 +1159,7 @@
     return page();
   }
   function syncNow() {
-    if (!sb || !authUser || syncing) return Promise.resolve();
+    if (!sb || !authUser || syncing || !consentOk(authUser)) return Promise.resolve();
     syncing = true; sync.status = "busy"; sync.msg = ""; drawSyncBox();
     var uid = authUser.id, meta = syncMeta();
     var upR = state.records.filter(function (r) { return r.uid === uid && !r._s; });
@@ -1187,23 +1195,24 @@
   }
   function drawSyncBox() {
     var box = $("#sync-box"); if (!box || !authUser) return;
-    var meta = syncMeta(), g = guestRecords().length, mine = mineCount();
+    var meta = syncMeta(), gRec = guestRecords(), g = solvedOf(gRec), mine = mineCount();
     var notSent = state.records.filter(function (r) { return r.uid === authUser.id && !r._s; }).length;
     box.innerHTML =
       '<div class="kv acc-kv">' +
-        '<div><div class="k">ACCOUNT RECORDS</div><div class="v sm">' + fmt(mine) + '</div></div>' +
-        '<div><div class="k">NOT SENT</div><div class="v sm">' + fmt(notSent) + '</div></div>' +
+        '<div><div class="k">ACCOUNT · 풀이</div><div class="v sm">' + fmt(mine) + '</div></div>' +
+        '<div><div class="k">UNSENT · 기록</div><div class="v sm">' + fmt(notSent) + '</div></div>' +
       '</div>' +
       '<p class="sub" style="margin:0">' +
         (sync.status === "busy" ? "동기화 중…" :
          sync.status === "err" ? esc(sync.msg) :
          meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + '</p>' +
       '<div class="btn-row" style="margin-top:16px"><button class="btn solid" id="sync-now"' + (syncing ? ' disabled' : '') + '>지금 동기화</button>' +
-        (g ? '<button class="btn" id="sync-claim">로그인 전 기록 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
+        (gRec.length ? '<button class="btn" id="sync-claim">로그인 전 풀이 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
       '<p class="sub" style="margin:12px 0 0">문제를 다 풀 때마다 자동으로 동기화됩니다.<br>다른 기기에서 같은 계정으로 로그인하면 기록이 합쳐집니다.</p>';
     $("#sync-now").onclick = function () { syncNow(); };
     var c = $("#sync-claim"); if (c) c.onclick = function () {
-      ask({ lines: ["로그인 전 기록 " + fmt(g) + "개를", "이 계정에 저장할까요?"], confirm: "계정에 저장", onConfirm: claimGuest });
+      var gl = guestLine(gRec);
+      ask({ lines: ["로그인 전에 푼 문제 " + fmt(gl.n) + "개를", "이 계정에 저장할까요?"], note: gl.note, confirm: "계정에 저장", onConfirm: claimGuest });
     };
   }
   window.addEventListener("online", function () { scheduleSync(1000); });
