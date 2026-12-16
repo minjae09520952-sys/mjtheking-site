@@ -440,3 +440,16 @@ a.mode { display: block; }
 .bx .l { font-size: 11px; color: var(--sub); }
 .rv-modes { grid-template-columns: repeat(2, 1fr); margin-top: calc(var(--u)*3); }
 .mode[disabled], .sb[disabled] { opacity: .35; cursor: default; }
+
+/* ── ACCOUNT ──────────────────────────── */
+.check { display: flex; gap: calc(var(--u)*1.5); align-items: flex-start; padding: calc(var(--u)*1.5) 0; cursor: pointer; line-height: 1.5; }
+.check input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: #fff; }
+.check a, .policy a, .sub a { text-decoration: underline; text-underline-offset: 3px; }
+.login-btns { display: grid; gap: var(--u); }
+.login-btn { width: 100%; min-height: 52px; font-size: 15px; }
+.notice { border: 1px solid var(--line-2); padding: calc(var(--u)*1.5) calc(var(--u)*2); color: var(--sub); font-size: 14px; margin: calc(var(--u)*2) 0; }
+.acc-kv { grid-template-columns: repeat(2, 1fr); }
+.v.sm { font-size: 18px; }
+.policy .h2 { margin-top: calc(var(--u)*4); font-size: 17px; }
+.policy p { color: var(--sub); line-height: 1.7; }
+@media (max-width: 400px) { .topnav { gap: calc(var(--u)*2); } .topnav a { font-size: 12px; letter-spacing: .06em; } }

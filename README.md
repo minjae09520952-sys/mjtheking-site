@@ -71,3 +71,12 @@ CREATE, 숙달 판정, 자동 주관식 채점, 실물 기록 PDF, 계정·랭�
 ## 배포 시 주의
 
 브라우저가 예전 파일을 쓰지 않도록 `index.html`의 css·js 주소 뒤 `?v=` 값을 바꿀 때마다 올립니다 (예: `?v=20261216-2`).
+
+## 로그인 (Supabase Auth)
+
+- 설정: `js/config.js` (Project URL, publishable 키, 켜진 로그인 방법, 운영자 이메일). **secret / service_role 키는 절대 넣지 않는다.**
+- supabase-js 2.120.1을 jsDelivr에서 SRI 고정으로 불러온다. 못 불러와도 사이트는 로그인 없이 그대로 동작한다.
+- 흐름: 나이 확인 → (만 14세 이상) 약관 동의 → 구글 로그인(PKCE). 동의 기록은 사용자 메타데이터 `age_14plus`, `terms_agreed_at`, `terms_version`.
+- 만 14세 미만: 보호자 동의(시행령 제17조의2 이메일 방식) 절차 준비 중. 그동안 로그인 없이 이용.
+- Supabase 설정: Site URL `https://mjtheking.site`, Redirect URLs `https://mjtheking.site/**`.
+- 개인정보처리방침·이용약관: `#/privacy`, `#/terms` (초안).

@@ -1,0 +1,10 @@
+/* PLUS_ALPHA 공개 설정
+ * publishable 키는 브라우저에 공개되도록 만들어진 키다. (Supabase가 RLS로 데이터 접근을 막는다)
+ * secret / service_role 키는 절대 여기에 넣지 않는다.
+ */
+window.PA_CONFIG = {
+  supabaseUrl: "https://qhpggzeaqzktkpdxxdhd.supabase.co",
+  supabaseKey: "sb_publishable_GZPvKGnyixmX5WaPndj0ZQ_GaI2OBcK",
+  providers: { google: true, kakao: false },   // 카카오는 설정을 마친 뒤 true
+  operatorEmail: ""                              // 운영자 연락 이메일 (개인정보처리방침·보호자 동의용) — 받으면 채움
+};

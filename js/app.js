@@ -287,6 +287,10 @@
       case "play": viewPlay(); break;
       case "result": viewResult(decodeURIComponent(h[1] || "")); break;
       case "record": viewRecord(); break;
+      case "login": viewLogin(h[1] || null); break;
+      case "account": viewAccount(); break;
+      case "privacy": viewPolicy("privacy"); break;
+      case "terms": viewPolicy("terms"); break;
       case "review": viewReview((h[1] || "eng").toUpperCase(), h[2] ? decodeURIComponent(h[2]) : null); break;
       default: viewHome();
     }
@@ -792,6 +796,180 @@
       $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
       $("#discard").onclick = function () { delete state.active[key]; persist(); viewReview(subject, setId); };
     }
+  }
+
+  /* ── AUTH (Supabase) ─────────────────────────────────────
+   * 로그인은 선택. 로그인하지 않아도 모든 기능은 기기 저장으로 그대로 동작한다.
+   * 순서: 나이 확인 → (만 14세 이상) 약관 동의 → 구글/카카오 로그인
+   *       (만 14세 미만) 보호자 동의 절차 — 준비 중, 그동안 로그인 없이 이용
+   * 동의 기록은 사용자 메타데이터(age_14plus, terms_agreed_at)에 남긴다. */
+  var CFG = window.PA_CONFIG || {};
+  var sb = null, authUser = null, authReady = false;
+  var TERMS_VERSION = "2026-12-16";
+  try {
+    if (window.supabase && CFG.supabaseUrl && CFG.supabaseKey) {
+      sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
+        auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+    }
+  } catch (e) { sb = null; }
+
+  function navAuth() {
+    var a = $("#nav-auth"); if (!a) return;
+    if (authUser) { a.textContent = "ACCOUNT"; a.href = "#/account"; a.dataset.nav = "account"; }
+    else { a.textContent = "LOGIN"; a.href = "#/login"; a.dataset.nav = "login"; }
+  }
+  function consentOk(u) { var m = (u && u.user_metadata) || {}; return m.age_14plus === true && !!m.terms_agreed_at; }
+  function cleanAuthUrl() {   // 로그인 후 주소에 남은 ?code= 등을 지운다
+    if (/[?&](code|error)=/.test(location.search)) history.replaceState(null, "", location.pathname + (location.hash || "#/"));
+  }
+  function onSignedIn(u) {
+    authUser = u; navAuth(); cleanAuthUrl();
+    var pending = null; try { pending = JSON.parse(sessionStorage.getItem("pa.pendingConsent") || "null"); } catch (e) {}
+    if (!consentOk(u) && pending && pending.age14 && pending.terms) {
+      sessionStorage.removeItem("pa.pendingConsent");
+      sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: pending.at, terms_version: TERMS_VERSION } })
+        .then(function (r) { if (r.data && r.data.user) authUser = r.data.user; afterLogin(); });
+      return;
+    }
+    afterLogin();
+  }
+  function afterLogin() {
+    var back = null; try { back = sessionStorage.getItem("pa.afterLogin"); sessionStorage.removeItem("pa.afterLogin"); } catch (e) {}
+    if (!consentOk(authUser)) { go("#/login/consent", true); return; }   // 동의 기록 없이 들어온 경우
+    if (back) { go(back, true); toast("로그인했습니다."); }
+    else if (/^#\/login/.test(location.hash)) go("#/account", true);
+    else route();
+  }
+  if (sb) {
+    sb.auth.onAuthStateChange(function (event, session) {
+      var u = session ? session.user : null;
+      if (event === "SIGNED_IN" && u && (!authUser || authUser.id !== u.id)) { setTimeout(function () { onSignedIn(u); }, 0); return; }
+      if (event === "SIGNED_OUT") { authUser = null; navAuth(); return; }
+      if (u) { authUser = u; navAuth(); }
+    });
+    sb.auth.getSession().then(function (r) {
+      authReady = true;
+      var u = r.data && r.data.session ? r.data.session.user : null;
+      if (u && !authUser) onSignedIn(u); else navAuth();
+      if (/^#\/(login|account)/.test(location.hash)) route();
+    }).catch(function () { authReady = true; route(); });
+  } else authReady = true;
+
+  function signIn(provider) {
+    if (!sb) { toast("로그인 서비스에 연결할 수 없습니다.\n잠시 뒤 다시 시도해 주세요."); return; }
+    try { sessionStorage.setItem("pa.afterLogin", "#/account"); } catch (e) {}
+    sb.auth.signInWithOAuth({ provider: provider, options: { redirectTo: location.origin + location.pathname } })
+      .then(function (r) { if (r.error) toast("로그인을 시작하지 못했습니다.\n" + r.error.message); });
+  }
+
+  var loginState = { age: null, terms: false };
+  function viewLogin(step) {
+    if (step === "consent") return viewConsent();
+    if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
+    var L = loginState;
+    var html = '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">로그인</h1>' +
+      '<p class="sub" style="margin-top:12px">로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>로그인은 나중에 기록을 계정에 저장하고 여러 기기에서 이어 쓰기 위한 것입니다.</p>';
+    if (!sb) html += '<div class="notice">로그인 서비스를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>';
+    html += '<section class="rec-sec"><p class="eyebrow">1 · 나이 확인</p>' +
+      '<div class="opts"><div class="row" role="group" aria-label="나이">' +
+        '<button class="chip' + (L.age === "14+" ? ' on' : '') + '" data-age="14+">만 14세 이상</button>' +
+        '<button class="chip' + (L.age === "u14" ? ' on' : '') + '" data-age="u14">만 14세 미만</button></div></div></section>';
+    if (L.age === "u14") {
+      html += '<section class="rec-sec"><p class="eyebrow">2 · 보호자 동의</p>' +
+        '<p style="margin:0 0 8px">만 14세 미만은 보호자의 동의를 받은 뒤에 가입할 수 있습니다.</p>' +
+        '<p class="sub" style="margin:0">보호자 동의 절차는 지금 준비 중입니다.<br>그동안에도 로그인 없이 문제 풀기, 복습, 기록 보기를 모두 쓸 수 있습니다.</p>' +
+        '<div class="btn-row" style="margin-top:20px"><a class="btn solid" href="#/problems">로그인 없이 공부하기</a></div></section>';
+    } else if (L.age === "14+") {
+      var p = CFG.providers || {};
+      html += '<section class="rec-sec"><p class="eyebrow">2 · 약관 동의</p>' +
+        '<label class="check"><input type="checkbox" id="terms"' + (L.terms ? ' checked' : '') + '>' +
+        '<span><a href="#/terms">이용약관</a>과 <a href="#/privacy">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>' +
+        '<section class="rec-sec"><p class="eyebrow">3 · 로그인</p><div class="login-btns">' +
+          '<button class="btn solid login-btn" data-provider="google"' + (L.terms && sb && p.google ? '' : ' disabled') + '>구글로 계속하기</button>' +
+          '<button class="btn login-btn" data-provider="kakao"' + (L.terms && sb && p.kakao ? '' : ' disabled') + '>카카오로 계속하기' + (p.kakao ? '' : ' <span class="dim">· 준비 중</span>') + '</button>' +
+        '</div>' + (L.terms ? '' : '<p class="sub" style="margin:12px 0 0">약관에 동의하면 로그인 버튼이 켜집니다.</p>') + '</section>';
+    }
+    html += '</div>';
+    app.innerHTML = html;
+    app.querySelectorAll("[data-age]").forEach(function (b) { b.onclick = function () { L.age = b.dataset.age; viewLogin(); }; });
+    var t = $("#terms"); if (t) t.onchange = function () { L.terms = t.checked; viewLogin(); };
+    app.querySelectorAll("[data-provider]").forEach(function (b) {
+      b.onclick = function () {
+        try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
+        signIn(b.dataset.provider);
+      };
+    });
+  }
+
+  // 로그인은 됐지만 동의 기록이 없는 경우 (다른 경로로 들어온 경우)
+  function viewConsent() {
+    if (!authUser) { location.hash = "#/login"; return; }
+    var agreed = false;
+    app.innerHTML = '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">확인이 필요합니다</h1>' +
+      '<p class="sub" style="margin-top:12px">계정을 쓰기 전에 두 가지를 확인해 주세요.</p>' +
+      '<section class="rec-sec">' +
+        '<label class="check"><input type="checkbox" id="c-age"><span>만 14세 이상입니다.</span></label>' +
+        '<label class="check"><input type="checkbox" id="c-terms"><span><a href="#/terms">이용약관</a>과 <a href="#/privacy">개인정보 수집·이용</a>에 동의합니다.</span></label>' +
+        '<div class="btn-row" style="margin-top:20px"><button class="btn" id="c-no">만 14세 미만이에요</button><button class="btn solid" id="c-ok" disabled>확인</button></div>' +
+      '</section></div>';
+    var upd = function () { agreed = $("#c-age").checked && $("#c-terms").checked; $("#c-ok").disabled = !agreed; };
+    $("#c-age").onchange = upd; $("#c-terms").onchange = upd;
+    $("#c-ok").onclick = function () {
+      sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } }).then(function (r) {
+        if (r.error) { toast("저장하지 못했습니다.\n다시 시도해 주세요."); return; }
+        authUser = r.data.user; go("#/account", true);
+      });
+    };
+    $("#c-no").onclick = function () {
+      // 동의 전에는 계정 정보를 쓰지 않고 바로 로그아웃
+      sb.auth.signOut().then(function () { authUser = null; navAuth(); loginState.age = "u14"; go("#/login", true); });
+    };
+  }
+
+  function viewAccount() {
+    if (!authReady) { app.innerHTML = '<div class="wrap narrow"><p class="sub">불러오는 중…</p></div>'; return; }
+    if (!authUser) { location.hash = "#/login"; return; }
+    if (!consentOk(authUser)) { location.hash = "#/login/consent"; return; }
+    var u = authUser, m = u.user_metadata || {}, prov = (u.app_metadata && u.app_metadata.provider) || "";
+    app.innerHTML = '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">계정</h1>' +
+      '<div class="kv acc-kv">' +
+        '<div><div class="k">LOGIN</div><div class="v sm">' + esc(prov === "google" ? "구글" : prov === "kakao" ? "카카오" : prov || "—") + '</div></div>' +
+        '<div><div class="k">SINCE</div><div class="v sm">' + esc(new Date(u.created_at).toLocaleDateString("ko-KR")) + '</div></div>' +
+      '</div>' +
+      '<p style="margin:0">' + esc(m.full_name || m.name || "") + '</p>' +
+      '<p class="sub" style="margin:4px 0 0">' + esc(u.email || "이메일 없음") + '</p>' +
+      '<section class="rec-sec"><p class="eyebrow">기록</p>' +
+        '<p class="sub" style="margin:0">지금은 기록이 이 기기에만 저장됩니다.<br>계정에 기록을 저장하고 여러 기기에서 이어 쓰는 기능은 다음 단계에서 붙입니다.</p></section>' +
+      '<section class="rec-sec"><div class="btn-row"><button class="btn" id="logout">로그아웃</button></div>' +
+        '<p class="sub" style="margin:12px 0 0">로그아웃해도 이 기기에 저장된 기록은 그대로 남습니다.</p></section>' +
+      '<p class="sub"><a href="#/privacy">개인정보처리방침</a> · <a href="#/terms">이용약관</a></p>' +
+      '</div>';
+    $("#logout").onclick = function () {
+      ask({ lines: ["로그아웃할까요?"], note: "이 기기에 저장된 기록은 그대로 남습니다.", confirm: "로그아웃",
+        onConfirm: function () { sb.auth.signOut().then(function () { authUser = null; navAuth(); toast("로그아웃했습니다."); go("#/", true); }); } });
+    };
+  }
+
+  function viewPolicy(kind) {
+    var op = CFG.operatorEmail ? esc(CFG.operatorEmail) : "[운영자 연락 이메일 — 작성 예정]";
+    var body = kind === "privacy" ?
+      '<h1 class="h1">개인정보처리방침</h1><p class="notice">초안입니다. 정식 공개 전에 검토 후 확정합니다.</p>' +
+      '<h2 class="h2">1. 수집하는 항목</h2><p>로그인할 때 로그인 서비스(구글·카카오)가 넘겨주는 계정 식별자, 이메일, 이름(프로필에 있는 경우), 그리고 만 14세 이상 확인 여부와 약관 동의 시각.</p>' +
+      '<h2 class="h2">2. 이용 목적</h2><p>회원 식별과 로그인 유지, 학습 기록을 계정에 저장하고 여러 기기에서 이어 쓰기(추후 제공).</p>' +
+      '<h2 class="h2">3. 보관 기간</h2><p>회원 탈퇴 시 지체 없이 삭제합니다.</p>' +
+      '<h2 class="h2">4. 처리 위탁</h2><p>로그인과 데이터 보관을 위해 Supabase(서버 위치: 일본 도쿄)를 이용합니다.</p>' +
+      '<h2 class="h2">5. 만 14세 미만</h2><p>만 14세 미만은 법정대리인의 동의를 받은 경우에만 가입할 수 있습니다. 동의를 받기 위해 필요한 법정대리인의 성명과 연락처만 아동에게서 받을 수 있습니다.</p>' +
+      '<h2 class="h2">6. 이용자와 법정대리인의 권리</h2><p>열람, 정정, 삭제, 처리 정지, 동의 철회를 요청할 수 있습니다. 연락처: ' + op + '</p>' +
+      '<h2 class="h2">7. 로그인하지 않고 쓰는 경우</h2><p>학습 기록은 이용자 기기의 브라우저에만 저장되며 운영자에게 전송되지 않습니다.</p>'
+      :
+      '<h1 class="h1">이용약관</h1><p class="notice">초안입니다. 정식 공개 전에 검토 후 확정합니다.</p>' +
+      '<h2 class="h2">1. 서비스</h2><p>PLUS_ALPHA는 학습 문제 풀이와 그 기록을 보여주는 서비스입니다.</p>' +
+      '<h2 class="h2">2. 계정</h2><p>로그인은 선택입니다. 만 14세 미만은 법정대리인의 동의가 있어야 가입할 수 있습니다.</p>' +
+      '<h2 class="h2">3. 기록</h2><p>로그인하지 않은 경우 기록은 기기에만 저장되며, 브라우저 데이터를 지우면 사라질 수 있습니다.</p>' +
+      '<h2 class="h2">4. 문의</h2><p>' + op + '</p>';
+    app.innerHTML = '<div class="wrap narrow policy"><p class="eyebrow">' + (kind === "privacy" ? "PRIVACY" : "TERMS") + ' · v' + TERMS_VERSION + '</p>' + body +
+      '<p style="margin-top:32px"><a class="btn" href="javascript:history.back()">돌아가기</a></p></div>';
   }
 
   /* ── RECORD ──────────────────────────────────────────── */
