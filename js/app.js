@@ -39,9 +39,27 @@
   var state = {
     records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
     sessions: [],                       // 끝난 세션 요약 (IndexedDB)
-    active: load("active", {}),         // setId -> 진행 중 세션
+    activeAll: (function () {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
+      var a = load("active2", null); if (a) return a;
+      var old = load("active", {}); return { guest: old || {} };   // 예전 형식은 로그인 전 것으로 본다
+    })(),
     ui: { subjectFilter: {}, play: null }
   };
+  // 지금 화면의 주인: 로그인했으면 그 계정, 아니면 이 기기의 로그인 전 기록
+  function ownerKey() { return (typeof authUser !== "undefined" && authUser) ? authUser.id : "guest"; }
+  Object.defineProperty(state, "active", { get: function () { var o = ownerKey(); return state.activeAll[o] || (state.activeAll[o] = {}); } });
+  // 화면에 보여줄 기록: 로그인 중엔 그 계정 것만, 로그아웃 상태에선 로그인 전 기록만
+  var mineCache = { key: "", r: [], s: [] }, ownVer = 0;
+  function mine() {
+    var o = ownerKey(), uid = o === "guest" ? null : o;
+    var key = o + "|" + state.records.length + "|" + state.sessions.length + "|" + ownVer;
+    if (mineCache.key !== key) {
+      mineCache = { key: key,
+        r: state.records.filter(function (r) { return (r.uid || null) === uid; }),
+        s: state.sessions.filter(function (x) { return (x.uid || null) === uid; }) };
+    }
+    return mineCache;
+  }
   /* ── 저장소 ─────────────────────────────────────────────
    * 풀이 기록·세션은 IndexedDB에 한 건씩 저장한다. localStorage는 5MB 안팎이라
    * 기록이 1만~1만5천 개를 넘으면 더 저장되지 않기 때문 (실측: 3만 개에서 초과).
@@ -107,7 +125,7 @@
   }
   function persist() {
     if (IDB) flushIdb(); else { save("records", state.records); save("sessions", state.sessions); }
-    save("active", state.active);
+    save("active2", state.activeAll);
     requestPersist();
   }
   state.backup = load("backup", null);   // { at, count } — 마지막 내보내기 시점
@@ -216,21 +234,22 @@
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
   function lifetime() {
     var attempts = 0, correct = 0, skipped = 0, uniq = {};
-    state.records.forEach(function (r) {
+    mine().r.forEach(function (r) {
       if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; }
       else if (r.result === "skipped") skipped++;
     });
     return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length };
   }
   function setStats(setId) {
-    var n = 0; state.records.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
+    var M = mine();
+    var n = 0; M.r.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
     // DONE  : 세트 전체 TEST를 끝까지 마친 적이 있음 (오답 다시 풀기는 제외). 한 번 DONE이면 유지.
     // IN PROGRESS : 진행 중인 세션이 있거나, 풀어본 기록은 있지만 전체 TEST는 아직
     // NEW   : 아무 기록 없음
-    var mine = state.sessions.filter(function (s) { return s.setId === setId; });
-    var done = mine.some(function (s) { return s.mode === "TEST" && !s.retryOf; });
-    var status = done ? "done" : (state.active[setId] || mine.length || n) ? "prog" : "new";
-    return { attempts: n, status: status, sessions: state.sessions.filter(function (s) { return s.setId === setId; }).length };
+    var ss = M.s.filter(function (s) { return s.setId === setId; });
+    var done = ss.some(function (s) { return s.mode === "TEST" && !s.retryOf; });
+    var status = done ? "done" : (state.active[setId] || ss.length || n) ? "prog" : "new";
+    return { attempts: n, status: status, sessions: ss.length };
   }
   var STATUS_LABEL = { "new": "NEW", prog: "IN PROGRESS", done: "DONE" };
 
@@ -260,7 +279,7 @@
   var BOX_DAYS = [0, 1, 3, 7, 14, 30], DAY_MS = 86400000;
   function reviewState() {
     var st = {};
-    state.records.forEach(function (r) {
+    mine().r.forEach(function (r) {
       if (r.result !== "correct" && r.result !== "wrong" && r.result !== "skipped") return;
       var t = Date.parse(r.at), w = st[r.wordId] || (st[r.wordId] = { box: 0, due: 0, last: 0, n: 0 });
       w.n++; w.last = t;
@@ -616,7 +635,9 @@
       total: s.queue.length
     };
     if (authUser) summary.uid = authUser.id;
-    state.sessions.push(summary); markDirty("sessions", summary); delete state.active[s.setId]; persist(); save("playing", null);
+    state.sessions.push(summary); markDirty("sessions", summary);
+    Object.keys(state.activeAll).forEach(function (o) { var m = state.activeAll[o]; Object.keys(m).forEach(function (k) { if (m[k] === s || (m[k] && m[k].id === s.id)) delete m[k]; }); });
+    persist(); save("playing", null);
     scheduleSync(1500);
     setKeys(null); go("#/result/" + s.id, true);   // 뒤로가기 시 끝난 문제 화면이 아니라 세트 화면으로
   }
@@ -741,9 +762,9 @@
 
   /* ── RESULT ──────────────────────────────────────────── */
   function viewResult(id) {
-    var sum = state.sessions.filter(function (s) { return s.id === id; })[0];
+    var sum = mine().s.filter(function (s) { return s.id === id; })[0];
     if (!sum) { location.hash = "#/"; return; }
-    var L = lifetime(), recs = state.records.filter(function (r) { return r.sessionId === id; });
+    var L = lifetime(), recs = mine().r.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
     var before = L.attempts - sum.attempts;
     var rv = sum.review;
@@ -926,20 +947,23 @@
     else route();
   }
   var whenReady = initStorage().then(function () { storageReady = true; });
+  // 첫 화면은 로그인 상태를 확인한 뒤 그린다 (로그인 전 기록이 잠깐 보였다 바뀌지 않도록)
+  var authInitDone, authInit = new Promise(function (res) { authInitDone = res; setTimeout(res, 1500); });
   if (sb) {
     sb.auth.onAuthStateChange(function (event, session) { whenReady.then(function () {
       var u = session ? session.user : null;
       if (event === "SIGNED_IN" && u && (!authUser || authUser.id !== u.id)) { setTimeout(function () { onSignedIn(u); }, 0); return; }
-      if (event === "SIGNED_OUT") { authUser = null; navAuth(); return; }
+      if (event === "SIGNED_OUT") { authUser = null; navAuth(); route(); return; }
       if (u) { authUser = u; navAuth(); }
     }); });
     sb.auth.getSession().then(function (r) { return whenReady.then(function () { return r; }); }).then(function (r) {
       authReady = true;
       var u = r.data && r.data.session ? r.data.session.user : null;
       if (u && !authUser) onSignedIn(u); else navAuth();
+      authInitDone();
       if (/^#\/(login|register|account)/.test(location.hash)) route();
-    }).catch(function () { authReady = true; route(); });
-  } else authReady = true;
+    }).catch(function () { authReady = true; authInitDone(); route(); });
+  } else { authReady = true; authInitDone(); }
 
   function signIn(provider) {
     if (!sb) { toast("로그인 서비스에 연결할 수 없습니다.\n잠시 뒤 다시 시도해 주세요."); return; }
@@ -1178,7 +1202,8 @@
   function claimThenSync() {
     if (!sb || !authUser || !consentOk(authUser)) return;
     var g = guestRecords(), meta = syncMeta();
-    if (!g.length || meta.guestAsked) return syncNow();
+    // 로그인 전 기록이 새로 생겼을 때만 다시 묻는다
+    if (!g.length || (meta.guestAskedN || 0) >= g.length) return syncNow();
     var gl = guestLine(g);
     ask({
       lines: ["이 기기에 로그인 전에 푼 문제가 " + fmt(gl.n) + "개 있습니다.", "이 계정에 저장할까요?"],
@@ -1186,13 +1211,18 @@
       cancel: "저장 안 함", confirm: "계정에 저장",
       onConfirm: function () { claimGuest(); }
     });
-    meta.guestAsked = true; saveSyncMeta(meta);
+    meta.guestAskedN = g.length; saveSyncMeta(meta);
     setTimeout(syncNow, 0);
   }
   function claimGuest() {
     var id = authUser.id;
+    // 옮기기: 로그인 전 기록이 이 계정 것이 되고, 로그인 전 화면에서는 사라진다
     state.records.forEach(function (r) { if (!r.uid) { r.uid = id; markDirty("records", r); } });
     state.sessions.forEach(function (x) { if (!x.uid) { x.uid = id; markDirty("sessions", x); } });
+    var ga = state.activeAll.guest || {}, ma = state.activeAll[id] || (state.activeAll[id] = {});
+    Object.keys(ga).forEach(function (k) { if (!ma[k]) ma[k] = ga[k]; }); state.activeAll.guest = {};
+    ownVer++;
+    var mt = syncMeta(); mt.guestAskedN = 0; saveSyncMeta(mt);   // 옮겼으니 다음에 새로 생긴 로그인 전 기록은 다시 묻는다
     persist(); syncNow();
   }
 
@@ -1339,8 +1369,8 @@
 
   function viewRecord() {
     var L = lifetime();
-    var seen = {}, order = [], byDay = {}, perWord = {}, subj = { ENG: 0, HNJ: 0 };
-    state.records.forEach(function (r) {
+    var seen = {}, order = [], byDay = {}, perWord = {}, subj = { ENG: 0, HNJ: 0 }, M = mine();
+    M.r.forEach(function (r) {
       if (!isAttempt(r)) return;
       if (!seen[r.wordId]) { seen[r.wordId] = 0; order.push(r.wordId); }
       seen[r.wordId]++;
@@ -1350,7 +1380,7 @@
     });
     function termOf(id) {
       if (WORDS[id]) return WORDS[id].term;
-      var r = state.records.filter(function (x) { return x.wordId === id; })[0]; // 데이터에서 사라진 단어도 스냅샷으로 복원
+      var r = M.r.filter(function (x) { return x.wordId === id; })[0]; // 데이터에서 사라진 단어도 스냅샷으로 복원
       return r ? (r.dir === "F" ? r.prompt : r.answer) : id;
     }
 
@@ -1412,7 +1442,7 @@
           '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
           '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 기준을 정한 뒤 표시합니다.</div></div>' +
           '<div><div class="k">SKIPPED</div><div class="v">' + fmt(L.skipped) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
-          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(state.sessions.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
+          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(M.s.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
         '</div>' +
 
         '<section class="rec-sec">' +
@@ -1474,7 +1504,7 @@
   }
 
   function exportData() {
-    var payload = { app: "PLUS_ALPHA", schema: 1, exportedAt: new Date().toISOString(), records: state.records, sessions: state.sessions, active: state.active };
+    var payload = { app: "PLUS_ALPHA", schema: 1, exportedAt: new Date().toISOString(), records: mine().r, sessions: mine().s, active: state.active };
     var blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
     var a = document.createElement("a"), d = new Date();
     a.href = URL.createObjectURL(blob);
@@ -1491,9 +1521,10 @@
         var d = JSON.parse(rd.result);
         if (d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
         var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
-        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; }).map(function (r) { delete r._s; return r; });
+        var own = authUser ? authUser.id : null;   // 가져온 기록은 지금 화면의 주인 것으로
+        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; }).map(function (r) { delete r._s; if (own) r.uid = own; else delete r.uid; return r; });
         var haveS = {}; state.sessions.forEach(function (s) { haveS[s.id] = 1; });
-        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; }).map(function (x) { delete x._s; return x; });
+        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; }).map(function (x) { delete x._s; if (own) x.uid = own; else delete x.uid; return x; });
         state.records = state.records.concat(addR).sort(byAt);
         state.sessions = state.sessions.concat(addS);
         addR.forEach(function (x) { markDirty("records", x); }); addS.forEach(function (x) { markDirty("sessions", x); });
@@ -1504,6 +1535,6 @@
   }
 
   app.innerHTML = '<div class="wrap"><p class="sub">불러오는 중…</p></div>';
-  whenReady.then(route);
+  whenReady.then(function () { return authInit; }).then(route);
   window.addEventListener("pagehide", function () { flushIdb(); });
 })();
