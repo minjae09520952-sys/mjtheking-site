@@ -158,8 +158,6 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 /* ── Play ─────────────────────────────── */
 .play { min-height: calc(100vh - 80px); display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
 .play-head { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--u)*2); }
-.progress { height: 1px; background: var(--line); margin: calc(var(--u)*2) 0 0; }
-.progress > i { display: block; height: 1px; background: var(--text); transition: width var(--t); }
 .stage { min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: calc(var(--u)*6) 0; }
 .prompt { font-size: clamp(40px, 9vw, 64px); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; word-break: keep-all; }
 .prompt.hanja { font-size: clamp(72px, 18vw, 128px); font-weight: 500; }
@@ -511,3 +509,15 @@ a.mode { display: block; }
 .record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .record-stats .k { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .record-stats > div { padding: calc(var(--u)*2); } }
+
+/* ── 문제 사이 가시성: 큰 번호 · 문제 수만큼 칸 · 새 문제 등장 ── */
+.qno { flex: none; font-family: var(--mono, ui-monospace, monospace); color: var(--dim); font-size: 13px; }
+.qno b { color: var(--text); font-size: 22px; font-weight: 600; letter-spacing: .02em; }
+.segs { display: flex; gap: 3px; margin: calc(var(--u)*2) 0 0; }
+.segs i { flex: 1; height: 4px; background: #222; }
+.segs i.done { background: #6a6a6a; }
+.segs i.cur { background: var(--text); animation: segpulse .5s ease-out; }
+@keyframes segpulse { from { transform: scaleY(2.2); } to { transform: scaleY(1); } }
+.stage.enter { animation: stagein .22s ease-out both; }
+@keyframes stagein { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .stage.enter, .segs i.cur { animation: none; } }

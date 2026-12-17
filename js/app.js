@@ -663,10 +663,10 @@
       '<div class="wrap play">' +
         '<div>' +
           '<div class="play-head"><span class="mono-id">' + esc(s.label || s.setId) + ' · ' + s.mode + '</span>' +
-          '<span class="en sub">' + String(s.index + 1).padStart(2, "0") + ' / ' + String(s.queue.length).padStart(2, "0") + '</span></div>' +
-          '<div class="progress"><i style="width:' + (s.index / s.queue.length * 100) + '%"></i></div>' +
+          '<span class="qno"><b>' + String(s.index + 1).padStart(2, "0") + '</b><span> / ' + String(s.queue.length).padStart(2, "0") + '</span></span></div>' +
+          '<div class="segs" aria-hidden="true">' + s.queue.map(function (_, i) { return '<i class="' + (i < s.index ? "done" : i === s.index ? "cur" : "") + '"></i>'; }).join("") + '</div>' +
         '</div>' +
-        '<div class="stage" id="stage"></div>' +
+        '<div class="stage enter" id="stage"></div>' +
         '<div class="play-foot"><button class="btn" id="quit">중단하고 나가기</button><button class="btn" id="skip">건너뛰기 <span class="key">S</span></button></div>' +
       '</div>';
 
