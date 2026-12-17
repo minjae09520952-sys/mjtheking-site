@@ -11,6 +11,9 @@
  *  5. 한 단어 안의 허용 답 중복
  *  6. 모호성: 한 단어의 대표 뜻이 다른 단어의 허용 뜻에 들어 있으면 오류
  *     → 역방향(뜻 → 단어) 문제에서 정답이 둘이 되기 때문
+ *     괄호를 뺀 핵심 뜻끼리 겹쳐도 오류. 예: "눈"(snow)과 "눈(신체)"(eye)
+ *     → 둘 다 괄호로 구분해야 한다: "눈(날씨)" / "눈(신체)"
+ *  7. 괄호 풀이가 빈 경우, 괄호를 빼면 뜻이 남지 않는 경우
  */
 "use strict";
 const path = require("path");
@@ -19,6 +22,8 @@ require(path.join(__dirname, "../js/data/english.js"));
 require(path.join(__dirname, "../js/data/hanja.js"));
 const DATA = window.PA_DATA;
 const norm = (s) => String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, "");
+// 괄호 풀이를 뺀 핵심 뜻. 앱은 입력 답을 이것으로도 맞다고 본다. 예: "눈(신체)" → "눈"
+const core = (s) => norm(String(s || "").replace(/\([^)]*\)/g, ""));
 const errors = [];
 const err = (m) => errors.push(m);
 
@@ -47,6 +52,9 @@ for (const s of DATA) {
       if (!w.hun || !w.eum) err(`${where}: hun/eum 없음`);
       else if (w.meaning !== `${w.hun} ${w.eum}`) err(`${where}: meaning("${w.meaning}") ≠ "${w.hun} ${w.eum}"`);
     }
+    for (const x of [w.meaning, ...(w.alt || [])]) {
+      if (/\(\s*\)/.test(x) || !core(x)) err(`${where}: 괄호 표기 오류 "${x}"`);
+    }
     const acc = [w.meaning, ...(w.alt || [])].map(norm);
     if (new Set(acc).size !== acc.length) err(`${where}: 허용 답 중복 ${JSON.stringify([w.meaning, ...(w.alt || [])])}`);
   }
@@ -58,10 +66,11 @@ for (const s of DATA) {
 const notes = [];
 for (const subj of ["ENG", "HNJ"]) {
   const words = [];
-  DATA.filter((s) => s.subject === subj).forEach((s) => s.words.forEach((w) => words.push({ s: s.id, w, acc: [w.meaning, ...(w.alt || [])].map(norm) })));
+  DATA.filter((s) => s.subject === subj).forEach((s) => s.words.forEach((w) => words.push({ s: s.id, w, acc: [w.meaning, ...(w.alt || [])].map(norm), cores: [w.meaning, ...(w.alt || [])].map(core) })));
   for (const a of words) for (const b of words) {
     if (a.w.id === b.w.id) continue;
     if (b.acc.includes(norm(a.w.meaning))) err(`모호: ${a.s} "${a.w.term}"의 대표 뜻 "${a.w.meaning}"이 ${b.s} "${b.w.term}"의 정답으로도 인정됨`);
+    else if (b.cores.includes(norm(a.w.meaning))) err(`모호: ${a.s} "${a.w.term}"의 대표 뜻 "${a.w.meaning}"이 ${b.s} "${b.w.term}"의 괄호 뺀 뜻과 같음 → 괄호로 구분할 것`);
     else if (a.w.id < b.w.id) {
       const both = (a.w.alt || []).filter((x) => b.acc.includes(norm(x)));
       if (both.length) notes.push(`참고: "${both.join(", ")}" → ${a.s} "${a.w.term}" / ${b.s} "${b.w.term}" 보조 뜻 공유 (문제 화면에는 안 나옴)`);

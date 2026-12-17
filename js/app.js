@@ -175,8 +175,12 @@
   function uid(prefix) { return prefix + "_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function norm(s) { return String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
+  // 괄호 풀이를 뺀 핵심 뜻: "눈(신체)" → "눈". 입력 답은 이것과 같아도 정답.
+  function core(s) { return norm(String(s || "").replace(/\([^)]*\)/g, "")); }
   var SUBJECT = { ENG: { name: "ENGLISH", ko: "영단어" }, HNJ: { name: "HANJA", ko: "한자" } };
   var LEVEL = { A: "초급", B: "중급", C: "고급", D: "확장", E: "확장" };
+  var LEVEL_HNJ = { A: "8급", B: "7급", C: "6급Ⅱ", D: "6급", E: "확장" };
+  function lvName(subject, l) { return (subject === "HNJ" ? LEVEL_HNJ : LEVEL)[l] || l; }
 
   var toastTimer;
   function toast(msg) {
@@ -327,14 +331,14 @@
   }
   // 오답 선택지: 같은 과목·같은 난이도 전체에서 뽑는다. 부족하면 같은 과목 전체.
   function distractors(set, w, dir, answer) {
-    var wMeans = [w.meaning].concat(w.alt || []).map(norm);
+    var wMeans = [w.meaning].concat(w.alt || []).map(core);
     function collect(filter) {
       var seen = {}; seen[norm(answer)] = 1; var out = [];
       DATA.forEach(function (s) {
         if (!filter(s)) return;
         s.words.forEach(function (o) {
           if (o.id === w.id) return;
-          var oMeans = [o.meaning].concat(o.alt || []).map(norm);
+          var oMeans = [o.meaning].concat(o.alt || []).map(core);
           // 정답과 뜻이 겹치는 단어는 오답으로 쓰지 않는다 (예: "해" → year / sun 둘 다 정답이 되어버림)
           if (oMeans.some(function (m) { return wMeans.indexOf(m) >= 0; })) return;
           var v = dir === "F" ? o.meaning : o.term, k = norm(v);
@@ -456,7 +460,7 @@
           '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
           '<div class="opts filters-opts">' +
             '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL</span>' +
-              ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + LEVEL[l]) + '</button>'; }).join("") + '</div>' +
+              ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + lvName(code, l)) + '</button>'; }).join("") + '</div>' +
             '<div class="row" role="group" aria-label="진행 상태"><span class="lbl">STATUS</span>' +
               [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
           '</div>' +
@@ -505,7 +509,7 @@
 
     app.innerHTML =
       '<div class="wrap has-startbar">' +
-        '<p class="eyebrow"><a href="#/problems/' + set.subject.toLowerCase() + '">' + SUBJECT[set.subject].name + '</a> / ' + LEVEL[set.level] + '</p>' +
+        '<p class="eyebrow"><a href="#/problems/' + set.subject.toLowerCase() + '">' + SUBJECT[set.subject].name + '</a> / ' + lvName(set.subject, set.level) + '</p>' +
         '<h1 class="h1 mono-id">' + set.id + '</h1>' +
         '<p class="sub" style="margin-top:8px">' + esc(set.title) + '</p>' +
         '<div class="kv">' +
@@ -710,7 +714,7 @@
       var reveal = function () {
         if (revealed) return; revealed = true;
         var typed = input.value.trim();
-        var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed); });
+        var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed) || (core(a) && core(a) === norm(typed)); });
         input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
         $("#act").outerHTML =
           '<div class="reveal">' +
