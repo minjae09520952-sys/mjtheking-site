@@ -547,3 +547,12 @@ a.mode { display: block; }
 .set-card.prog { border-left: 3px solid var(--text); }
 .set-card:active { background: #1f1f1f; }
 @media (hover: hover) { .set-card:hover { border-color: var(--sub); } }
+
+/* ── 오늘 복습 목표 ── */
+.segs.mini { display: flex; gap: 2px; margin-top: 10px; max-width: 280px; }
+.segs.mini i { height: 3px; }
+.segs.mini i.done, .rv-segs i.done { background: var(--text); }
+.rv-segs { max-width: 420px; margin: 14px 0 0; }
+.rv-segs i { height: 5px; }
+.rv-extra { margin-top: 12px; }
+.due-line.off { color: var(--dim); }
