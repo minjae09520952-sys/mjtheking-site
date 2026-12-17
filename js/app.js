@@ -478,14 +478,43 @@
         if (norm(s.id).indexOf(q) >= 0 || norm(s.title).indexOf(q) >= 0) return true;
         return s.words.some(function (w) { return norm(w.term).indexOf(q) >= 0 || norm(w.meaning).indexOf(q) >= 0; });
       });
-      $("#sets").innerHTML = list.length ? list.map(function (s) {
+      // 묶음: 난이도 → 제목 앞부분(번호 뺀 것). 묶음마다 머리글, 세트는 카드로 나눠 보인다.
+      function base(t) { return String(t).replace(/\s*\d+(\s*·.*)?$/, ""); }
+      function num(t) { var m = /(\d+)(\s*·.*)?$/.exec(t); return m ? m[1] : ""; }
+      var firstId = {};   // 묶음 순서 = 그 묶음의 첫 세트 ID 순 (명사 → 동사 → 형용사처럼 만든 순서)
+      list.forEach(function (s) { var k = s.level + "|" + base(s.title); if (!firstId[k] || s.id < firstId[k]) firstId[k] = s.id; });
+      list = list.slice().sort(function (a, b) {
+        var ka = firstId[a.level + "|" + base(a.title)], kb = firstId[b.level + "|" + base(b.title)];
+        return a.level < b.level ? -1 : a.level > b.level ? 1 : ka < kb ? -1 : ka > kb ? 1 : (+num(a.title) - +num(b.title)) || (a.id < b.id ? -1 : 1);
+      });
+      var seenW = {}; mine().r.forEach(function (r) { if (isAttempt(r)) seenW[r.wordId] = 1; });
+      var html = "", lastLv = null, lastBase = null;
+      list.forEach(function (s) {
+        if (s.level !== lastLv) {
+          var nLv = list.filter(function (x) { return x.level === s.level; }).length;
+          html += '<div class="lv-head"><span class="lv-k">' + s.level + '</span><span class="lv-n">' + lvName(code, s.level) + '</span><span class="lv-c">' + nLv + '세트</span></div>';
+          lastLv = s.level; lastBase = null;
+        }
+        var b = base(s.title);
+        var oneBase = list.every(function (x) { return x.level !== s.level || base(x.title) === b; });
+        if (b !== lastBase && !oneBase) {
+          var nB = list.filter(function (x) { return x.level === s.level && base(x.title) === b; }).length;
+          html += '<div class="grp-head">' + esc(b) + ' <span>· ' + nB + '세트</span></div>';
+          lastBase = b;
+        }
         var st = setStats(s.id);
-        return '<a class="set-row" href="#/set/' + s.id + '">' +
-          '<span class="mono-id">' + s.id + '</span>' +
-          '<span class="title">' + esc(s.title) + '</span>' +
-          '<span class="meta">' + s.words.length + '개 · 풀이 ' + fmt(st.attempts) + '</span>' +
+        var tail = (/·\s*(.+)$/.exec(s.title) || [])[1];
+        var seen = s.words.filter(function (w) { return seenW[w.id]; }).length;
+        html += '<a class="set-card ' + st.status + '" href="#/set/' + s.id + '">' +
+          '<span class="no">' + String(num(s.title)).padStart(2, "0") + '</span>' +
+          '<span class="body">' +
+            '<span class="pv' + (code === "HNJ" ? ' hanja' : '') + '">' + s.words.slice(0, code === "HNJ" ? 6 : 4).map(function (w) { return esc(w.term); }).join(code === "HNJ" ? " " : " · ") + '</span>' +
+            '<span class="sub2"><span class="mono-id">' + s.id + '</span>' + (tail ? ' · ' + esc(tail) : '') + ' · ' + s.words.length + '개</span>' +
+            '<span class="dots" aria-label="' + seen + '/' + s.words.length + '개 풀어봄">' + s.words.map(function (w) { return '<i' + (seenW[w.id] ? ' class="on"' : '') + '></i>'; }).join("") + '</span>' +
+          '</span>' +
           '<span class="status ' + st.status + '">' + STATUS_LABEL[st.status] + '</span></a>';
-      }).join("") : '<div class="empty">조건에 맞는 세트가 없습니다.</div>';
+      });
+      $("#sets").innerHTML = list.length ? html : '<div class="empty">조건에 맞는 세트가 없습니다.</div>';
     }
     draw();
     $(".search").addEventListener("input", function (e) { f.q = e.target.value; draw(); });

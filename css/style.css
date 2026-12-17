@@ -521,3 +521,29 @@ a.mode { display: block; }
 .stage.enter { animation: stagein .22s ease-out both; }
 @keyframes stagein { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .stage.enter, .segs i.cur { animation: none; } }
+
+/* ── 세트 목록: 묶음 머리글 + 카드 ── */
+.sets { border-top: 0; }
+.lv-head { display: flex; align-items: baseline; gap: calc(var(--u)*1.5); margin: calc(var(--u)*6) 0 calc(var(--u)*1); padding-bottom: calc(var(--u)*1.5); border-bottom: 2px solid var(--text); }
+.lv-head:first-child { margin-top: calc(var(--u)*3); }
+.lv-k { font-family: var(--font-en); font-size: 28px; font-weight: 700; line-height: 1; }
+.lv-n { font-size: 16px; font-weight: 600; }
+.lv-c { margin-left: auto; font-size: 12px; color: var(--dim); }
+.grp-head { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: calc(var(--u)*2.5) 0 calc(var(--u)*1.25); font-size: 13px; color: var(--sub); letter-spacing: .02em; }
+.grp-head span { color: var(--dim); margin-left: 4px; }
+.set-card { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; gap: calc(var(--u)*1.75); align-items: start;
+  padding: calc(var(--u)*2) calc(var(--u)*2); margin-bottom: calc(var(--u)*1.25); border: 1px solid var(--line-2); background: var(--bg-2); }
+.set-card .no { font-family: var(--font-en); font-size: 24px; font-weight: 600; line-height: 1.1; color: var(--text); }
+.set-card .body { display: grid; gap: 6px; min-width: 0; }
+.set-card .pv { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-card .pv.hanja { font-size: 20px; letter-spacing: .06em; }
+.set-card .sub2 { font-size: 12px; color: var(--dim); }
+.set-card .sub2 .mono-id { font-size: 12px; }
+.set-card .dots { display: flex; gap: 3px; margin-top: 2px; }
+.set-card .dots i { width: 7px; height: 7px; background: #343434; }
+.set-card .dots i.on { background: var(--sub); }
+.set-card.done { border-color: var(--sub); }
+.set-card.done .dots i.on { background: var(--text); }
+.set-card.prog { border-left: 3px solid var(--text); }
+.set-card:active { background: #1f1f1f; }
+@media (hover: hover) { .set-card:hover { border-color: var(--sub); } }
