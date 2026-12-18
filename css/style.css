@@ -350,7 +350,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
     display: grid; grid-template-columns: 1fr 1fr; gap: var(--u);
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
     padding: calc(var(--u)*1.25) calc(var(--u)*2.5) calc(var(--u)*1.5 + env(safe-area-inset-bottom));
-    background: rgba(9, 9, 9, .96); border-top: 1px solid var(--line);
+    background: var(--bg); border-top: 1px solid var(--line);
   }
   .sb {
     min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -437,7 +437,10 @@ a.mode { display: block; }
 .bx .n { font-family: var(--font-en); font-weight: 600; font-size: 18px; margin-top: 6px; }
 .bx .l { font-size: 11px; color: var(--sub); }
 .rv-modes { grid-template-columns: repeat(2, 1fr); margin-top: calc(var(--u)*3); }
-.mode[disabled], .sb[disabled] { opacity: .35; cursor: default; }
+.mode[disabled] { opacity: .35; cursor: default; }
+/* 하단 고정 버튼은 반투명으로 만들지 않는다(뒤 글자가 비치지 않게): 불투명한 회색으로 비활성 표시 */
+.sb[disabled], .sb.solid[disabled] { opacity: 1; cursor: default; background: var(--bg-2); color: var(--dim); border-color: var(--line); }
+.sb[disabled] span { color: var(--dim); }
 
 /* ── ACCOUNT ──────────────────────────── */
 .check { display: flex; gap: calc(var(--u)*1.5); align-items: flex-start; padding: calc(var(--u)*1.5) 0; cursor: pointer; line-height: 1.5; }
