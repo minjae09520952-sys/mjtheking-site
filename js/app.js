@@ -285,9 +285,12 @@
     var st = {};
     mine().r.forEach(function (r) {
       if (r.result !== "correct" && r.result !== "wrong" && r.result !== "skipped") return;
-      var t = Date.parse(r.at), w = st[r.wordId] || (st[r.wordId] = { box: 0, due: 0, last: 0, n: 0, skip: 0, ans: 0 });
+      var t = Date.parse(r.at), w = st[r.wordId] || (st[r.wordId] = { box: 0, due: 0, last: 0, n: 0, skip: 0, ans: 0, rc: 0 });
       w.n++; w.last = t;
-      if (r.result === "correct") {
+      if (r.result === "correct" && r.mode !== "TEST") {
+        // RECALL 정답은 스스로 채점이라 올리지 않는다. TEST로 확인해야 한 칸 올라간다.
+        w.ans = t; w.rc = t;
+      } else if (r.result === "correct") {
         w.ans = t;
         if (t >= w.due) { w.box = Math.min(w.box + 1, 5); w.due = t + BOX_DAYS[w.box] * DAY_MS; }
       } else if (r.result === "wrong") {
@@ -312,20 +315,22 @@
     Object.keys(st).forEach(function (id) {
       var set = WORD_SET[id]; if (!set || set.subject !== subject || (setId && set.id !== setId)) return;
       var w = st[id]; boxes[w.box]++;
-      if (w.due <= now) due.push({ id: id, due: w.due, box: w.box, skipped: w.skip >= startToday && w.skip > w.ans ? 1 : 0 });
+      if (w.due <= now) due.push({ id: id, due: w.due, box: w.box, skipped: w.skip >= startToday && w.skip > w.ans ? 1 : 0, recalled: w.rc >= startToday && w.rc >= w.due ? 1 : 0 });
       else if (w.due <= endToday.getTime() + DAY_MS) tomorrow++;
       if (w.due > now && w.due <= now + 7 * DAY_MS) week++;
     });
-    due.sort(function (a, b) { return a.skipped - b.skipped || a.box - b.box || a.due - b.due; });
+    // 오늘 건너뛴 것은 맨 뒤, 오늘 RECALL로 떠올려 본 것은 맨 앞(바로 TEST로 확인하도록)
+    due.sort(function (a, b) { return a.skipped - b.skipped || b.recalled - a.recalled || a.box - b.box || a.due - b.due; });
     // 오늘 목표: 과목 전체 복습은 하루 REVIEW_DAILY개까지. 세트별 복습은 목표 없이 그 세트에서 밀린 만큼.
     var done = 0;
     if (!setId) mine().r.forEach(function (r) {
-      if (r.source === "REVIEW" && isAttempt(r) && Date.parse(r.at) >= startToday && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
+      if (r.source === "REVIEW" && r.mode === "TEST" && isAttempt(r) && Date.parse(r.at) >= startToday && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
     });
     var goal = setId ? due.length : Math.min(REVIEW_DAILY, done + due.length);
     var left = setId ? due.length : Math.max(0, goal - done);
     return { due: due, boxes: boxes, tomorrow: tomorrow, week: week, seen: boxes.reduce(function (a, b) { return a + b; }, 0),
-      done: done, goal: goal, left: left, extra: due.length - left };
+      done: done, goal: goal, left: left, extra: due.length - left,
+      recalled: due.filter(function (x) { return x.recalled; }).length };
   }
   var REVIEW_MAX = 20;
   function todaySegs(ri) {
@@ -828,6 +833,13 @@
     var sp = speedOf(recs), nx = rv ? null : nextSet(sum.setId);
     var isH = rv ? rv.subject === "HNJ" : sum.setId.indexOf("HNJ") === 0;
     var rvi = rv ? reviewInfo(rv.subject, rv.setId) : null, leftDue = rvi ? rvi.left : 0;
+    // RECALL 복습 뒤에는 같은 단어를 TEST로 확인해야 상자가 올라간다
+    var toTest = [];
+    if (rv && sum.mode === "RECALL") {
+      var dueSet = {}; rvi.due.forEach(function (x) { dueSet[x.id] = 1; });
+      recs.forEach(function (r) { if (dueSet[r.wordId] && toTest.indexOf(r.wordId) < 0) toTest.push(r.wordId); });
+      toTest = toTest.slice(0, REVIEW_MAX);
+    }
 
     app.innerHTML =
       '<div class="wrap narrow">' +
@@ -857,15 +869,19 @@
               '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
         '<div class="btn-row result-actions">' +
-          (wrong.length ? '<button class="btn solid" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
+          (toTest.length ? '<button class="btn solid" id="totest">TEST로 확인 · ' + toTest.length + '</button>' : '') +
+          (wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
           (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
-          (rv ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : rv.setId ? 'REVIEW로 돌아가기' : '오늘 복습 끝 · 돌아가기') + '</a>'
+          (rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : rv.setId ? 'REVIEW로 돌아가기' : '오늘 복습 끝 · 돌아가기') + '</a>'
               : '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a>') +
           '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
         backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +
       '</div>';
     drawGrid($("#grid"), before, sum.attempts);
+    if (toTest.length) $("#totest").onclick = function () {
+      confirmActive(reviewKey(rv.subject, rv.setId), "TEST 복습", function () { startReview(rv.subject, rv.setId, "TEST", toTest); });
+    };
     if (wrong.length) $("#retry").onclick = function () {
       var ids = []; wrong.forEach(function (r) { if (ids.indexOf(r.wordId) < 0) ids.push(r.wordId); });
       if (rv) { confirmActive(reviewKey(rv.subject, rv.setId), "오답 다시 풀기", function () { startReview(rv.subject, rv.setId, sum.mode, ids, sum.id); }); return; }
@@ -918,6 +934,7 @@
             : '<div class="big-num">' + (ri.left ? ri.left : ri.done ? '끝' : 0) + '</div>' +
               '<div class="sub">' + (ri.left ? '오늘 남은 복습 · ' + ri.done + ' / ' + ri.goal + ' 완료' : ri.done ? '오늘 복습 목표를 채웠습니다 · ' + ri.done + '개' : '오늘 복습할 단어') + '</div>' +
               (ri.goal ? '<div class="segs rv-segs">' + todaySegs(ri) + '</div>' : '') +
+              (ri.recalled ? '<div class="sub rv-extra rv-rc">RECALL로 떠올려 본 단어 ' + ri.recalled + '개 · TEST로 확인해야 올라갑니다.</div>' : '') +
               (ri.extra > 0 ? '<div class="sub rv-extra">' + (ri.left ? '그 밖의 ' + ri.extra + '개는 내일부터 약한 단어 먼저 나옵니다.' : '밀린 ' + ri.extra + '개는 내일 약한 단어부터 나옵니다.<br>더 하고 싶으면 아래에서 더 할 수 있어요.') + '</div>' : '')) +
         '</div>' +
         '<div class="kv">' +
@@ -932,7 +949,7 @@
           '<div class="boxes">' + ri.boxes.map(function (c, i) {
             return '<div class="bx"><div class="bar"><i style="height:' + Math.round(c / maxBox * 100) + '%"></i></div><div class="n">' + c + '</div><div class="l">' + BOX_LABEL[i] + '</div></div>';
           }).join("") + '</div>' +
-          '<p class="sub" style="margin:16px 0 0">맞히면 오른쪽 상자로 한 칸 올라갑니다.<br>틀리면 두 칸 내려가고 내일 다시 나옵니다. 맨 왼쪽에서 틀리면 바로 다시 나옵니다.<br>건너뛰면 상자는 그대로이고, 오늘 목록 맨 뒤로 갑니다.<br>복습할 때가 되기 전에 또 맞힌 것은 올라가지 않습니다.<br>과목 전체 복습은 하루 ' + REVIEW_DAILY + '개가 목표입니다.</p>' +
+          '<p class="sub" style="margin:16px 0 0">TEST에서 맞히면 오른쪽 상자로 한 칸 올라갑니다.<br>RECALL은 떠올리는 연습이라 맞혀도 올라가지 않습니다. 이어서 TEST로 확인하세요.<br>틀리면 두 칸 내려가고 내일 다시 나옵니다. 맨 왼쪽에서 틀리면 바로 다시 나옵니다.<br>건너뛰면 상자는 그대로이고, 오늘 목록 맨 뒤로 갑니다.<br>복습할 때가 되기 전에 또 맞힌 것은 올라가지 않습니다.<br>과목 전체 복습은 하루 TEST ' + REVIEW_DAILY + '개가 목표입니다.</p>' +
         '</section>' +
         (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wall rv-words">' +
           ids.map(function (id) { return '<span class="' + (isH ? "hanja w-item" : "w-item") + '">' + esc(WORDS[id].term) + '</span>'; }).join("") + '</div></section>'
