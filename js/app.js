@@ -1197,19 +1197,19 @@
     if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
     var L = loginState, P = CFG.providers || {};
     app.innerHTML = authHead("LOGIN", "로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>계정은 기록을 저장하고 여러 기기에서 이어 쓰기 위한 것입니다.") +
-      '<section class="rec-sec"><form id="f-login" class="auth-form" novalidate>' +
+      '<section class="rec-sec">' + (P.email ? '<form id="f-login" class="auth-form" novalidate>' +
         '<label class="fld"><span>이메일</span><input type="email" id="l-email" autocomplete="email" inputmode="email" maxlength="254" value="' + esc(L.email) + '" required></label>' +
         '<label class="fld"><span>비밀번호</span><input type="password" id="l-pw" autocomplete="current-password" maxlength="72" required></label>' +
         '<p class="form-err" id="l-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (sb ? '' : ' disabled') + '>로그인</button>' +
-      '</form>' +
-      (P.google ? '<div class="or">또는</div><div class="gsi-box" id="gsi-login"></div>' : '') +
+      '</form>' : '') +
+      (P.google ? (P.email ? '<div class="or">또는</div>' : '') + '<div class="gsi-box" id="gsi-login"></div>' : '') +
       '</section>' +
-      '<p class="switch">계정이 없나요? <a href="#/register">REGISTER · 가입하기</a></p>' +
-      '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p></div>';
+      '<p class="switch">처음인가요? <a href="#/register">REGISTER · 가입하기</a></p>' +
+      (P.email ? '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' : '<p class="sub">계정은 구글 계정으로만 만들고 로그인합니다.</p>') + '</div>';
     mountGoogle($("#gsi-login"), false);   // 로그인 화면에서는 동의를 받지 않았으므로 기록하지 않는다. 새 계정이면 동의 화면으로 간다.
     var fl = $("#f-login");
-    fl.onsubmit = function (e) {
+    if (fl) fl.onsubmit = function (e) {
       e.preventDefault();
       var em = $("#l-email").value.trim(), pw = $("#l-pw").value, err = $("#l-err"), btn = fl.querySelector("button[type=submit]");
       L.email = em;
@@ -1240,7 +1240,7 @@
   function viewRegister() {
     if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
     var L = loginState, R = regState, P = CFG.providers || {};
-    var html = authHead("REGISTER", "이메일로 계정을 만들거나 구글 계정으로 바로 시작할 수 있습니다.");
+    var html = authHead("REGISTER", P.email ? "이메일로 계정을 만들거나 구글 계정으로 바로 시작할 수 있습니다." : "구글 계정으로 시작합니다.<br>비밀번호를 따로 만들지 않습니다.");
     var ready = true;
     if (REQUIRE_CONSENT) {   // 정식 공개 때 다시 켜는 나이 확인·약관 동의
       html += '<section class="rec-sec"><p class="eyebrow">나이 확인</p><div class="opts"><div class="row">' +
@@ -1251,14 +1251,14 @@
       html += '<section class="rec-sec"><label class="check"><input type="checkbox" id="terms"' + (R.terms ? ' checked' : '') + '><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>';
       ready = R.terms;
     }
-    html += '<section class="rec-sec"><form id="f-signup" class="auth-form" novalidate>' +
+    html += '<section class="rec-sec">' + (P.email ? '<form id="f-signup" class="auth-form" novalidate>' +
         '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" maxlength="254" value="' + esc(L.email) + '" required></label>' +
         '<label class="fld"><span>비밀번호 <small>8자 이상 · 영문자와 숫자</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" maxlength="72" required></label>' +
         '<label class="fld"><span>비밀번호 확인</span><input type="password" id="s-pw2" autocomplete="new-password" maxlength="72" required></label>' +
         '<p class="form-err" id="s-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (ready && sb ? '' : ' disabled') + '>가입하기</button>' +
-      '</form>' +
-      (P.google ? '<div class="or">또는</div>' + (ready ? '<div class="gsi-box" id="gsi-signup"></div>' : '<button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
+      '</form>' : '') +
+      (P.google ? (P.email ? '<div class="or">또는</div>' : '') + (ready ? '<div class="gsi-box" id="gsi-signup"></div>' : '<button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
       '</section>' +
       '<p class="switch">이미 계정이 있나요? <a href="#/login">LOGIN · 로그인</a></p>' +
       (REQUIRE_CONSENT ? '' : '<p class="sub">가입하면 <a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>이 적용됩니다.</p>') +
