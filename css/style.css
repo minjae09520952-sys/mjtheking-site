@@ -545,9 +545,9 @@ a.mode { display: block; }
 .set-card .sub2 .mono-id { font-size: 12px; }
 .set-card .dots { display: flex; gap: 3px; margin-top: 2px; }
 .set-card .dots i { width: 7px; height: 7px; background: #343434; }
-.set-card .dots i.on { background: var(--sub); }
+.set-card .dots i.on { background: #5a5a5a; }
+.set-card .dots i.t { background: var(--text); }
 .set-card.done { border-color: var(--sub); }
-.set-card.done .dots i.on { background: var(--text); }
 .set-card.prog { border-left: 3px solid var(--text); }
 .set-card:active { background: #1f1f1f; }
 @media (hover: hover) { .set-card:hover { border-color: var(--sub); } }
@@ -568,3 +568,6 @@ a.mode { display: block; }
 .policy-back { margin-top: 40px; }
 
 .btn.danger { color: var(--sub); border-style: dashed; }
+
+.done-rule { margin: calc(var(--u)*2) 0 0; font-size: 13px; color: var(--sub); line-height: 1.6; }
+.done-rule b { color: var(--text); font-weight: 600; }
