@@ -560,3 +560,5 @@ a.mode { display: block; }
 .totest { margin: calc(var(--u)*3) 0 calc(var(--u)*1); padding: calc(var(--u)*2.5); border: 1px solid var(--text); display: grid; gap: calc(var(--u)*2); }
 .totest .sub { margin: 0; }
 .totest .btn { width: 100%; }
+
+.policy-back { margin-top: 40px; }

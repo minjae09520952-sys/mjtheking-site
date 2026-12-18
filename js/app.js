@@ -12,8 +12,22 @@
 (function () {
   "use strict";
 
+  /* ── 다른 사이트 안에 몰래 넣어 쓰지 못하게(클릭재킹 방지) ──
+   * GitHub Pages는 응답 헤더(frame-ancestors, X-Frame-Options)를 못 바꾸므로 스크립트로 막는다. */
+  if (window.top !== window.self) {
+    document.documentElement.style.display = "none";
+    try { window.top.location.replace(window.location.href); } catch (e) {}
+    return;
+  }
+
   /* ── Storage ─────────────────────────────────────────── */
   var NS = "pa.v1.";
+  var RX = {
+    id: /^[A-Za-z][A-Za-z0-9_-]{0,63}$/,
+    setId: /^[A-Z][A-Z0-9_]{0,59}$/,
+    wordId: /^[A-Z]{3}_W_\d{6}$/,
+    uid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  };
   function load(key, fallback) {
     var v = null;
     try { v = localStorage.getItem(NS + key); return v ? JSON.parse(v) : fallback; }
@@ -40,7 +54,17 @@
     records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
     sessions: [],                       // 끝난 세션 요약 (IndexedDB)
     activeAll: (function () {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
-      var a = load("active2", null); if (a) return a;
+      var a = load("active2", null);
+      if (a && typeof a === "object" && !Array.isArray(a)) {
+        // 진행 중 세션: 주인 키(guest 또는 계정 id) → { 세트 키 → 세션 }. 형식이 다르면 버린다.
+        var out = { guest: {} };
+        Object.keys(a).forEach(function (o) {
+          if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
+          var m = out[o] = {};
+          Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && x && typeof x === "object" && Array.isArray(x.queue) && RX.id.test(x.id)) m[k] = x; });
+        });
+        return out;
+      }
       var old = load("active", {}); return { guest: old || {} };   // 예전 형식은 로그인 전 것으로 본다
     })(),
     ui: { subjectFilter: {}, play: null }
@@ -106,14 +130,14 @@
   function byAt(a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }
   function initStorage() {
     return idbOpen().then(function (db) {
-      if (!db) { state.records = load("records", []); state.sessions = load("sessions", []); return; }
+      if (!db) { state.records = cleanAll(load("records", []), cleanRecord); state.sessions = cleanAll(load("sessions", []), cleanSession); return; }
       IDB = db;
       return Promise.all([idbAll("records"), idbAll("sessions")]).then(function (r) {
-        var recs = r[0], sess = r[1];
+        var recs = cleanAll(r[0], cleanRecord), sess = cleanAll(r[1], cleanSession);
         // 예전 버전(localStorage)에 있던 기록을 한 번 옮긴다
         var lsR = load("records", null), lsS = load("sessions", null), moved = false;
-        if (lsR && lsR.length) { var h = {}; recs.forEach(function (x) { h[x.id] = 1; }); lsR.forEach(function (x) { if (x && x.id && !h[x.id]) { recs.push(x); markDirty("records", x); } }); moved = true; }
-        if (lsS && lsS.length) { var hs = {}; sess.forEach(function (x) { hs[x.id] = 1; }); lsS.forEach(function (x) { if (x && x.id && !hs[x.id]) { sess.push(x); markDirty("sessions", x); } }); moved = true; }
+        if (lsR && lsR.length) { var h = Object.create(null); recs.forEach(function (x) { h[x.id] = 1; }); cleanAll(lsR, cleanRecord).forEach(function (x) { if (!h[x.id]) { recs.push(x); markDirty("records", x); } }); moved = true; }
+        if (lsS && lsS.length) { var hs = Object.create(null); sess.forEach(function (x) { hs[x.id] = 1; }); cleanAll(lsS, cleanSession).forEach(function (x) { if (!hs[x.id]) { sess.push(x); markDirty("sessions", x); } }); moved = true; }
         recs.sort(byAt);
         sess.sort(function (a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; });
         state.records = recs; state.sessions = sess;
@@ -121,7 +145,7 @@
           if (!dirty.records.length && !dirty.sessions.length) { try { localStorage.removeItem(NS + "records"); localStorage.removeItem(NS + "sessions"); } catch (e) {} }
         });
       });
-    }).catch(function () { IDB = null; state.records = load("records", []); state.sessions = load("sessions", []); });
+    }).catch(function () { IDB = null; state.records = cleanAll(load("records", []), cleanRecord); state.sessions = cleanAll(load("sessions", []), cleanSession); });
   }
   function persist() {
     if (IDB) flushIdb(); else { save("records", state.records); save("sessions", state.sessions); }
@@ -172,6 +196,45 @@
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function fmt(n) { return Number(n || 0).toLocaleString("en-US"); }
+
+  /* ── 들어오는 기록 검사 ──────────────────────────────────
+   * 백업 파일 가져오기, 서버에서 받기, 저장소에서 읽기 — 모든 입구에서 같은 검사를 한다.
+   * 정해진 칸만, 정해진 형식만 남긴다. 형식이 틀리면 그 기록은 버린다.
+   * (화면에 끼어드는 스크립트, "__proto__" 같은 이름으로 내부 객체를 오염시키는 것, 깨진 값으로 화면이 멈추는 것을 막는다) */
+  function okStr(v, max) { return typeof v === "string" && v.length <= max; }
+  function okIso(v) { return typeof v === "string" && v.length <= 40 && isFinite(Date.parse(v)); }
+  function okInt(v, max) { return typeof v === "number" && isFinite(v) && v >= 0 && v <= max && Math.floor(v) === v; }
+  function cleanRecord(r) {
+    if (!r || typeof r !== "object" || Array.isArray(r)) return null;
+    if (!RX.id.test(r.id) || !RX.id.test(r.sessionId) || !RX.setId.test(r.setId) || !RX.wordId.test(r.wordId)) return null;
+    if (["RECALL", "TEST"].indexOf(r.mode) < 0 || ["correct", "wrong", "skipped"].indexOf(r.result) < 0 || ["F", "R"].indexOf(r.dir) < 0) return null;
+    if (!okIso(r.at) || !okStr(r.problemId, 100)) return null;
+    var o = { id: r.id, sessionId: r.sessionId, setId: r.setId, dataVersion: okInt(r.dataVersion, 1e6) ? r.dataVersion : null, mode: r.mode,
+      source: r.source === "REVIEW" ? "REVIEW" : "SET", problemId: r.problemId, wordId: r.wordId, dir: r.dir,
+      prompt: okStr(r.prompt, 300) ? r.prompt : "", answer: okStr(r.answer, 300) ? r.answer : "",
+      choices: Array.isArray(r.choices) && r.choices.length <= 8 && r.choices.every(function (c) { return okStr(c, 300); }) ? r.choices.slice() : null,
+      userAnswer: okStr(r.userAnswer, 300) ? r.userAnswer : null, result: r.result, grading: r.grading === "self" ? "self" : "auto",
+      at: new Date(Date.parse(r.at)).toISOString(), durationMs: okInt(r.durationMs, 864e5) ? r.durationMs : null };
+    if (RX.uid.test(r.uid || "")) o.uid = r.uid;
+    if (r._s === 1) o._s = 1;
+    return o;
+  }
+  function cleanSession(x) {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+    if (!RX.id.test(x.id) || !RX.setId.test(x.setId) || ["RECALL", "TEST"].indexOf(x.mode) < 0) return null;
+    var o = { id: x.id, setId: x.setId, mode: x.mode,
+      retryOf: RX.id.test(x.retryOf || "") ? x.retryOf : null,
+      review: x.review && typeof x.review === "object" && ["ENG", "HNJ"].indexOf(x.review.subject) >= 0 && (x.review.setId == null || RX.setId.test(x.review.setId)) ? { subject: x.review.subject, setId: x.review.setId || null } : null,
+      label: okStr(x.label, 80) ? x.label : null,
+      startedAt: okIso(x.startedAt) ? x.startedAt : null, endedAt: okIso(x.endedAt) ? x.endedAt : null,
+      attempts: okInt(x.attempts, 1e5) ? x.attempts : 0, correct: okInt(x.correct, 1e5) ? x.correct : 0,
+      skipped: okInt(x.skipped, 1e5) ? x.skipped : 0, total: okInt(x.total, 1e5) ? x.total : 0 };
+    if (!o.startedAt && !o.endedAt) return null;
+    if (RX.uid.test(x.uid || "")) o.uid = x.uid;
+    if (x._s === 1) o._s = 1;
+    return o;
+  }
+  function cleanAll(list, fn) { var out = []; (Array.isArray(list) ? list : []).forEach(function (x) { var c = fn(x); if (c) out.push(c); }); return out; }
   function uid(prefix) { return prefix + "_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function norm(s) { return String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
@@ -575,7 +638,7 @@
           '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(st.attempts) + '</div></div>' +
           '<div><div class="k">SESSIONS</div><div class="v">' + fmt(st.sessions) + '</div></div>' +
         '</div>' +
-        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + act.mode + '</div><div>' + act.index + ' / ' + act.queue.length + ' 에서 멈춤</div></div>' +
+        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + (+act.index || 0) + ' / ' + (act.queue ? act.queue.length : 0) + ' 에서 멈춤</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">처음부터</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
         '<div class="opts">' +
           '<div class="row"><span class="lbl">DIRECTION</span>' + dirs.map(function (d) { return '<button class="chip' + (setOpts.dir === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
@@ -744,7 +807,7 @@
       var typing = !TOUCH || !!state.prefs.recallTyping;
       stage.innerHTML =
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
-        '<div class="ask">' + p.ask + '</div>' +
+        '<div class="ask">' + esc(p.ask) + '</div>' +
         '<div class="input-wrap" id="iw"' + (typing ? '' : ' hidden') + '>' +
           '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? '답 입력' : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
           (TOUCH ? '<button class="input-off" id="typeoff" aria-label="입력 끄기">입력 끄기</button>' : '') +
@@ -800,7 +863,7 @@
     } else { // TEST
       stage.innerHTML =
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
-        '<div class="ask">' + p.ask + '</div>' +
+        '<div class="ask">' + esc(p.ask) + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
           return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span></button>';
         }).join("") + '</div>';
@@ -874,7 +937,7 @@
           (wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
           (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
           (rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : rv.setId ? 'REVIEW로 돌아가기' : '오늘 복습 끝 · 돌아가기') + '</a>'
-              : '<a class="btn" href="#/set/' + sum.setId + '">세트로 돌아가기</a>') +
+              : '<a class="btn" href="#/set/' + esc(sum.setId) + '">세트로 돌아가기</a>') +
           '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
         backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +
@@ -943,7 +1006,7 @@
           '<div><div class="k">7 DAYS</div><div class="v">' + ri.week + '</div></div>' +
           '<div><div class="k">SEEN</div><div class="v">' + ri.seen + '</div></div>' +
         '</div>' +
-        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + act.mode + '</div><div>' + act.index + ' / ' + act.queue.length + ' 에서 멈춤</div></div>' +
+        (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + (+act.index || 0) + ' / ' + (act.queue ? act.queue.length : 0) + ' 에서 멈춤</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
         '<section class="rec-sec">' +
           '<p class="eyebrow">BOXES · 다음 복습까지의 간격</p>' +
@@ -1130,8 +1193,8 @@
     var L = loginState, P = CFG.providers || {};
     app.innerHTML = authHead("LOGIN", "로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>계정은 기록을 저장하고 여러 기기에서 이어 쓰기 위한 것입니다.") +
       '<section class="rec-sec"><form id="f-login" class="auth-form" novalidate>' +
-        '<label class="fld"><span>이메일</span><input type="email" id="l-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
-        '<label class="fld"><span>비밀번호</span><input type="password" id="l-pw" autocomplete="current-password" required></label>' +
+        '<label class="fld"><span>이메일</span><input type="email" id="l-email" autocomplete="email" inputmode="email" maxlength="254" value="' + esc(L.email) + '" required></label>' +
+        '<label class="fld"><span>비밀번호</span><input type="password" id="l-pw" autocomplete="current-password" maxlength="72" required></label>' +
         '<p class="form-err" id="l-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (sb ? '' : ' disabled') + '>로그인</button>' +
       '</form>' +
@@ -1146,15 +1209,26 @@
       var em = $("#l-email").value.trim(), pw = $("#l-pw").value, err = $("#l-err"), btn = fl.querySelector("button[type=submit]");
       L.email = em;
       if (!em || !pw) { err.textContent = "이메일과 비밀번호를 입력해 주세요."; return; }
+      // 비밀번호 맞히기 시도 늦추기: 연속 5번 틀리면 30초, 그 뒤로는 틀릴 때마다 2배(최대 10분). 서버에도 횟수 제한이 따로 있다.
+      var wait = loginGuard.until - Date.now();
+      if (wait > 0) { err.textContent = Math.ceil(wait / 1000) + "초 뒤에 다시 시도해 주세요."; return; }
       btn.disabled = true; err.textContent = "";
       sb.auth.signInWithPassword({ email: em, password: pw }).then(function (r) {
         btn.disabled = false;
-        if (r.error) { err.textContent = authErr(r.error); return; }
+        if (r.error) {
+          loginGuard.fails++;
+          if (loginGuard.fails >= 5) loginGuard.until = Date.now() + Math.min(600000, 30000 * Math.pow(2, loginGuard.fails - 5));
+          save("loginGuard", loginGuard);
+          err.textContent = authErr(r.error); return;
+        }
+        loginGuard = { fails: 0, until: 0 }; save("loginGuard", loginGuard);
         try { sessionStorage.setItem("pa.afterLogin", "#/account"); } catch (x) {}
         onSignedIn(r.data.user);
       });
     };
   }
+
+  var loginGuard = (function () { var g = load("loginGuard", null); return g && typeof g.fails === "number" && typeof g.until === "number" ? g : { fails: 0, until: 0 }; })();
 
   /* REGISTER */
   var regState = { age: null, terms: false };
@@ -1173,9 +1247,9 @@
       ready = R.terms;
     }
     html += '<section class="rec-sec"><form id="f-signup" class="auth-form" novalidate>' +
-        '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" value="' + esc(L.email) + '" required></label>' +
-        '<label class="fld"><span>비밀번호 <small>8자 이상</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" required></label>' +
-        '<label class="fld"><span>비밀번호 확인</span><input type="password" id="s-pw2" autocomplete="new-password" required></label>' +
+        '<label class="fld"><span>이메일</span><input type="email" id="s-email" autocomplete="email" inputmode="email" maxlength="254" value="' + esc(L.email) + '" required></label>' +
+        '<label class="fld"><span>비밀번호 <small>8자 이상 · 영문자와 숫자</small></span><input type="password" id="s-pw" autocomplete="new-password" minlength="8" maxlength="72" required></label>' +
+        '<label class="fld"><span>비밀번호 확인</span><input type="password" id="s-pw2" autocomplete="new-password" maxlength="72" required></label>' +
         '<p class="form-err" id="s-err" role="alert"></p>' +
         '<button class="btn solid login-btn" type="submit"' + (ready && sb ? '' : ' disabled') + '>가입하기</button>' +
       '</form>' +
@@ -1194,6 +1268,8 @@
       L.email = em;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { err.textContent = "이메일 주소 형식이 맞지 않습니다."; return; }
       if (pw.length < 8) { err.textContent = "비밀번호는 8자 이상이어야 합니다."; return; }
+      if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) { err.textContent = "비밀번호에 영문자와 숫자를 함께 넣어 주세요."; return; }
+      if (pw.toLowerCase().indexOf(em.split("@")[0].toLowerCase()) >= 0 && em.split("@")[0].length >= 4) { err.textContent = "비밀번호에 이메일 아이디를 넣지 마세요."; return; }
       if (pw !== pw2) { err.textContent = "비밀번호 확인이 일치하지 않습니다."; return; }
       btn.disabled = true; err.textContent = "";
       sb.auth.signUp({ email: em, password: pw, options: { data: consentData() } }).then(function (r) {
@@ -1255,9 +1331,45 @@
       '</div>';
     drawSyncBox();
     $("#logout").onclick = function () {
-      ask({ lines: ["로그아웃할까요?"], note: "이 기기에 저장된 기록은 그대로 남습니다.", confirm: "로그아웃",
-        onConfirm: function () { sb.auth.signOut().then(function () { authUser = null; navAuth(); toast("로그아웃했습니다."); go("#/", true); }); } });
+      ask({ lines: ["로그아웃할까요?"], note: "이 계정의 기록은 이 기기에서 지웁니다.\n서버에 저장돼 있어서 다시 로그인하면 돌아옵니다.\n(여럿이 쓰는 컴퓨터에서 남이 보지 못하게)", confirm: "로그아웃",
+        onConfirm: function () {
+          var id = authUser.id;
+          syncNow().then(function () { return forgetAccountHere(id); }).then(function (left) {
+            return sb.auth.signOut().then(function () {
+              authUser = null; navAuth();
+              toast(left ? "로그아웃했습니다.\n아직 서버에 못 보낸 기록 " + fmt(left) + "개는 이 기기에 남겨 두었습니다.\n다시 로그인하면 올라갑니다." : "로그아웃했습니다.");
+              go("#/", true);
+            });
+          });
+        } });
     };
+  }
+
+  /* 로그아웃할 때: 서버에 올라간 이 계정 기록만 이 기기에서 지운다. 못 보낸 기록과 진행 중 세션은 남긴다.
+   * 다음 로그인 때 처음부터 다시 받도록 이 계정의 동기화 표시도 지운다. 돌려주는 값 = 남긴(못 보낸) 기록 수 */
+  function idbDel(kind, ids) {
+    if (!IDB || !ids.length) return Promise.resolve();
+    return new Promise(function (res) {
+      try {
+        var tx = IDB.transaction(kind, "readwrite"), st = tx.objectStore(kind);
+        ids.forEach(function (k) { st.delete(k); });
+        tx.oncomplete = tx.onerror = tx.onabort = function () { res(); };
+      } catch (e) { res(); }
+    });
+  }
+  function forgetAccountHere(id) {
+    function gone(x) { return x.uid === id && x._s === 1; }
+    var goneR = state.records.filter(gone).map(function (x) { return x.id; });
+    var goneS = state.sessions.filter(gone).map(function (x) { return x.id; });
+    state.records = state.records.filter(function (x) { return !gone(x); });
+    state.sessions = state.sessions.filter(function (x) { return !gone(x); });
+    dirty.records = dirty.records.filter(function (x) { return !gone(x); });
+    dirty.sessions = dirty.sessions.filter(function (x) { return !gone(x); });
+    var all = load("sync", {}); delete all[id]; save("sync", all);
+    ownVer++;
+    var left = state.records.filter(function (x) { return x.uid === id; }).length;
+    return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
+      .then(function () { if (!IDB) persist(); return left; });
   }
 
   /* ── SYNC: 계정 기록 동기화 ─────────────────────────────
@@ -1311,7 +1423,10 @@
     var m = (e && (e.message || e.msg)) || String(e || "");
     if (/does not exist|Could not find the table|PGRST205|42P01/i.test(m)) return "서버에 기록 표가 아직 없습니다. (운영 설정 필요)";
     if (/Failed to fetch|NetworkError|network/i.test(m)) return "인터넷 연결을 확인해 주세요.";
-    return "동기화하지 못했습니다. " + m;
+    if (/PA_LIMIT_RATE/.test(m)) return "한 시간에 올릴 수 있는 양을 넘었습니다. 잠시 뒤 자동으로 이어서 올립니다.";
+    if (/PA_LIMIT_TOTAL/.test(m)) return "계정에 저장할 수 있는 기록 수를 넘었습니다. 운영자에게 문의해 주세요.";
+    if (/check constraint|violates/i.test(m)) return "형식이 맞지 않는 기록이 있어 올리지 못했습니다.";
+    return "동기화하지 못했습니다. " + m.slice(0, 120);
   }
   function push(table, rows) {
     var i = 0;
@@ -1356,18 +1471,20 @@
     return push("pa_records", upR).then(function () { return push("pa_sessions", upS); })
       .then(function () { return Promise.all([pull("pa_records", since), pull("pa_sessions", since)]); })
       .then(function (res) {
-        var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
-        var haveS = {}; state.sessions.forEach(function (x) { haveS[x.id] = 1; });
+        var have = Object.create(null); state.records.forEach(function (r) { have[r.id] = 1; });
+        var haveS = Object.create(null); state.sessions.forEach(function (x) { haveS[x.id] = 1; });
         var maxAt = meta.pulledAt || null;
         res[0].forEach(function (row) {
           if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
           if (have[row.id]) return;
-          var r = row.data || {}; r.id = row.id; r.uid = uid; r._s = 1; state.records.push(r); markDirty("records", r); have[row.id] = 1; added++;
+          var r = cleanRecord(Object.assign({}, row.data, { id: row.id })); if (!r) return;
+          r.uid = uid; r._s = 1; state.records.push(r); markDirty("records", r); have[row.id] = 1; added++;
         });
         res[1].forEach(function (row) {
           if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
           if (haveS[row.id]) return;
-          var x = row.data || {}; x.id = row.id; x.uid = uid; x._s = 1; state.sessions.push(x); markDirty("sessions", x); haveS[row.id] = 1;
+          var x = cleanSession(Object.assign({}, row.data, { id: row.id })); if (!x) return;
+          x.uid = uid; x._s = 1; state.sessions.push(x); markDirty("sessions", x); haveS[row.id] = 1;
         });
         if (added) state.records.sort(byAt);
         persist();
@@ -1573,7 +1690,7 @@
           '</div>' +
           '<div class="k" style="margin-top:16px">최근 ' + recent.length + '회 (왼쪽이 오래된 것)</div>' +
           '<div class="wd-dots" aria-label="정답 ' + recent.filter(function (r) { return r.result === "correct"; }).length + ', 오답 ' + recent.filter(function (r) { return r.result === "wrong"; }).length + '">' +
-            recent.map(function (r) { return '<i class="' + (r.result === "correct" ? "o" : "x") + '" title="' + r.mode + ' · ' + new Date(r.at).toLocaleDateString("ko-KR") + '"></i>'; }).join("") + '</div>' +
+            recent.map(function (r) { return '<i class="' + (r.result === "correct" ? "o" : "x") + '" title="' + esc(r.mode) + ' · ' + new Date(r.at).toLocaleDateString("ko-KR") + '"></i>'; }).join("") + '</div>' +
           '<div class="legend" style="margin-top:8px"><span><i style="background:#fff"></i>정답</span><span><i style="background:transparent;border:1px solid #8a8a8a"></i>오답</span></div>' +
           (last ? '<p class="sub" style="margin:12px 0 0">마지막 풀이: ' + new Date(last.at).toLocaleString("ko-KR") + '</p>' : '')
         );
@@ -1595,21 +1712,25 @@
     if (/^#\/record/.test(location.hash)) viewRecord();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
+  var IMPORT_MAX_BYTES = 50 * 1024 * 1024;
   function importData(file) {
+    if (!file || file.size > IMPORT_MAX_BYTES) { toast("파일이 너무 큽니다.\n50MB 이하의 PLUS_ALPHA 백업만 가져올 수 있습니다."); return; }
     var rd = new FileReader();
     rd.onload = function () {
       try {
         var d = JSON.parse(rd.result);
-        if (d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
-        var have = {}; state.records.forEach(function (r) { have[r.id] = 1; });
+        if (!d || d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
+        var have = Object.create(null); state.records.forEach(function (r) { have[r.id] = 1; });
         var own = authUser ? authUser.id : null;   // 가져온 기록은 지금 화면의 주인 것으로
-        var addR = d.records.filter(function (r) { return r && r.id && !have[r.id]; }).map(function (r) { delete r._s; if (own) r.uid = own; else delete r.uid; return r; });
-        var haveS = {}; state.sessions.forEach(function (s) { haveS[s.id] = 1; });
-        var addS = (d.sessions || []).filter(function (s) { return s && s.id && !haveS[s.id]; }).map(function (x) { delete x._s; if (own) x.uid = own; else delete x.uid; return x; });
+        var inR = cleanAll(d.records, cleanRecord), inS = cleanAll(d.sessions, cleanSession);
+        var bad = d.records.length - inR.length;
+        var addR = inR.filter(function (r) { if (have[r.id]) return false; have[r.id] = 1; return true; }).map(function (r) { delete r._s; if (own) r.uid = own; else delete r.uid; return r; });
+        var haveS = Object.create(null); state.sessions.forEach(function (s) { haveS[s.id] = 1; });
+        var addS = inS.filter(function (x) { if (haveS[x.id]) return false; haveS[x.id] = 1; return true; }).map(function (x) { delete x._s; if (own) x.uid = own; else delete x.uid; return x; });
         state.records = state.records.concat(addR).sort(byAt);
         state.sessions = state.sessions.concat(addS);
         addR.forEach(function (x) { markDirty("records", x); }); addS.forEach(function (x) { markDirty("sessions", x); });
-        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복은 제외했습니다."); viewRecord();
+        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복" + (bad ? "과 형식이 맞지 않는 " + bad + "개" : "") + "는 제외했습니다."); viewRecord();
       } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
     };
     rd.readAsText(file);

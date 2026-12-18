@@ -47,3 +47,67 @@ revoke all on public.pa_records  from anon;
 revoke all on public.pa_sessions from anon;
 grant select, insert, delete on public.pa_records  to authenticated;
 grant select, insert, delete on public.pa_sessions to authenticated;
+
+-- 5) 권한 정리: Supabase 기본 권한(ALL)을 걷어내고 필요한 것만 다시 준다
+revoke all on public.pa_records  from authenticated, public;
+revoke all on public.pa_sessions from authenticated, public;
+grant select, insert, delete on public.pa_records  to authenticated;
+grant select, insert, delete on public.pa_sessions to authenticated;
+
+-- 6) 들어오는 값의 형식 (기존 행은 건드리지 않고 새로 들어오는 행부터 검사: not valid)
+do $$
+declare t text;
+begin
+  foreach t in array array['pa_records', 'pa_sessions'] loop
+    execute format('alter table public.%I drop constraint if exists %I', t, t || '_id_format');
+    execute format('alter table public.%I add constraint %I check (id ~ ''^[A-Za-z][A-Za-z0-9_-]{0,63}$'') not valid', t, t || '_id_format');
+    execute format('alter table public.%I drop constraint if exists %I', t, t || '_data_object');
+    execute format('alter table public.%I add constraint %I check (jsonb_typeof(data) = ''object'' and octet_length(data::text) < 4096) not valid', t, t || '_data_object');
+    execute format('alter table public.%I drop constraint if exists %I', t, t || '_at_range');
+    execute format('alter table public.%I add constraint %I check (at >= ''2024-01-01'' and at < ''2100-01-01'') not valid', t, t || '_at_range');
+  end loop;
+end $$;
+
+-- 7) 남용 방지: 받은 시각은 서버가 정하고, 계정마다 총량과 시간당 양을 제한한다
+--    기록: 총 100,000개, 한 시간에 20,000개 / 세션: 총 20,000개, 한 시간에 5,000개
+--    (하루 100문제씩 2년 넘게 풀어도 남는 양. 넘으면 오류 메시지에 PA_LIMIT 가 붙는다)
+create or replace function public.pa_stamp() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.created_at := now();
+  return new;
+end $$;
+
+create or replace function public.pa_limit() returns trigger
+language plpgsql set search_path = '' as $$
+declare
+  u uuid; total bigint; recent bigint;
+  max_total bigint := case when tg_table_name = 'pa_records' then 100000 else 20000 end;
+  max_hour  bigint := case when tg_table_name = 'pa_records' then 20000 else 5000 end;
+begin
+  for u in select distinct n.user_id from new_rows n loop
+    if tg_table_name = 'pa_records' then
+      select count(*) into total from public.pa_records where user_id = u;
+      select count(*) into recent from public.pa_records where user_id = u and created_at > now() - interval '1 hour';
+    else
+      select count(*) into total from public.pa_sessions where user_id = u;
+      select count(*) into recent from public.pa_sessions where user_id = u and created_at > now() - interval '1 hour';
+    end if;
+    if total > max_total then raise exception 'PA_LIMIT_TOTAL: 계정당 저장 한도를 넘었습니다'; end if;
+    if recent > max_hour then raise exception 'PA_LIMIT_RATE: 한 시간에 올릴 수 있는 양을 넘었습니다'; end if;
+  end loop;
+  return null;
+end $$;
+
+revoke all on function public.pa_stamp() from public, anon, authenticated;
+revoke all on function public.pa_limit() from public, anon, authenticated;
+
+drop trigger if exists pa_records_stamp on public.pa_records;
+drop trigger if exists pa_sessions_stamp on public.pa_sessions;
+create trigger pa_records_stamp  before insert on public.pa_records  for each row execute function public.pa_stamp();
+create trigger pa_sessions_stamp before insert on public.pa_sessions for each row execute function public.pa_stamp();
+
+drop trigger if exists pa_records_limit on public.pa_records;
+drop trigger if exists pa_sessions_limit on public.pa_sessions;
+create trigger pa_records_limit  after insert on public.pa_records  referencing new table as new_rows for each statement execute function public.pa_limit();
+create trigger pa_sessions_limit after insert on public.pa_sessions referencing new table as new_rows for each statement execute function public.pa_limit();
