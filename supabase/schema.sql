@@ -62,15 +62,16 @@ begin
     execute format('alter table public.%I drop constraint if exists %I', t, t || '_id_format');
     execute format('alter table public.%I add constraint %I check (id ~ ''^[A-Za-z][A-Za-z0-9_-]{0,63}$'') not valid', t, t || '_id_format');
     execute format('alter table public.%I drop constraint if exists %I', t, t || '_data_object');
-    execute format('alter table public.%I add constraint %I check (jsonb_typeof(data) = ''object'' and octet_length(data::text) < 4096) not valid', t, t || '_data_object');
+    execute format('alter table public.%I add constraint %I check (jsonb_typeof(data) = ''object'' and octet_length(data::text) < 2048) not valid', t, t || '_data_object');
     execute format('alter table public.%I drop constraint if exists %I', t, t || '_at_range');
     execute format('alter table public.%I add constraint %I check (at >= ''2024-01-01'' and at < ''2100-01-01'') not valid', t, t || '_at_range');
   end loop;
 end $$;
 
 -- 7) 남용 방지: 받은 시각은 서버가 정하고, 계정마다 총량과 시간당 양을 제한한다
---    기록: 총 100,000개, 한 시간에 20,000개 / 세션: 총 20,000개, 한 시간에 5,000개
---    (하루 100문제씩 2년 넘게 풀어도 남는 양. 넘으면 오류 메시지에 PA_LIMIT 가 붙는다)
+--    기록: 총 50,000개, 한 시간에 5,000개 / 세션: 총 10,000개, 한 시간에 2,000개
+--    (하루 60문제씩 2년 넘게 풀어도 남는 양. 한 행은 2KB 미만이라 계정 하나가 최대 약 120MB.
+--     모자라면 숫자만 올려서 이 파일을 다시 실행. 넘으면 오류 메시지에 PA_LIMIT 가 붙는다)
 create or replace function public.pa_stamp() returns trigger
 language plpgsql set search_path = '' as $$
 begin
@@ -82,10 +83,12 @@ create or replace function public.pa_limit() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   u uuid; total bigint; recent bigint;
-  max_total bigint := case when tg_table_name = 'pa_records' then 100000 else 20000 end;
-  max_hour  bigint := case when tg_table_name = 'pa_records' then 20000 else 5000 end;
+  max_total bigint := case when tg_table_name = 'pa_records' then 50000 else 10000 end;
+  max_hour  bigint := case when tg_table_name = 'pa_records' then 5000 else 2000 end;
 begin
   for u in select distinct n.user_id from new_rows n loop
+    -- 같은 계정의 동시 요청이 서로의 개수를 못 보고 한도를 같이 넘지 않도록 계정 단위로 줄 세운다
+    perform pg_advisory_xact_lock(hashtextextended(tg_table_name || ':' || u::text, 0));
     if tg_table_name = 'pa_records' then
       select count(*) into total from public.pa_records where user_id = u;
       select count(*) into recent from public.pa_records where user_id = u and created_at > now() - interval '1 hour';

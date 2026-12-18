@@ -47,8 +47,9 @@
   var DATA = (window.PA_DATA || []).slice().sort(function (a, b) {
     return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;   // ID에 과목·난이도·번호가 들어 있으므로 ID순 = 난이도순
   });
-  var SETS = {}; DATA.forEach(function (s) { SETS[s.id] = s; });
-  var WORDS = {}, WORD_SET = {}; DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
+  // 키로 찾는 표는 프로토타입 없는 객체로: "constructor" 같은 주소로 들어와도 엉뚱한 값이 나오지 않게
+  var SETS = Object.create(null); DATA.forEach(function (s) { SETS[s.id] = s; });
+  var WORDS = Object.create(null), WORD_SET = Object.create(null); DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
 
   var state = {
     records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
@@ -463,21 +464,21 @@
   var app = $("#app");
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
-    var h = location.hash.replace(/^#\/?/, "").split("/");
+    var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
     if (h[0] !== "play") { state.ui.play = null; setKeys(null); }
     switch (h[0]) {
       case "problems": h[1] ? viewSetList(h[1].toUpperCase()) : viewSubjects(); break;
-      case "set": viewSet(decodeURIComponent(h[1] || "")); break;
+      case "set": viewSet(RX.setId.test(h[1] || "") ? h[1] : ""); break;
       case "play": viewPlay(); break;
-      case "result": viewResult(decodeURIComponent(h[1] || "")); break;
+      case "result": viewResult(RX.id.test(h[1] || "") ? h[1] : ""); break;
       case "record": viewRecord(); break;
       case "login": viewLogin(h[1] || null); break;
       case "register": viewRegister(); break;
       case "account": viewAccount(); break;
       case "privacy": location.replace("privacy.html"); return;
       case "terms": location.replace("terms.html"); return;
-      case "review": viewReview((h[1] || "eng").toUpperCase(), h[2] ? decodeURIComponent(h[2]) : null); break;
+      case "review": viewReview((h[1] || "eng").toUpperCase(), h[2] ? (RX.setId.test(h[2]) ? h[2] : "_") : null); break;
       default: viewHome();
     }
     window.scrollTo(0, 0);
@@ -809,7 +810,7 @@
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + esc(p.ask) + '</div>' +
         '<div class="input-wrap" id="iw"' + (typing ? '' : ' hidden') + '>' +
-          '<input class="answer-input" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? '답 입력' : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
+          '<input class="answer-input" id="ans" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? '답 입력' : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
           (TOUCH ? '<button class="input-off" id="typeoff" aria-label="입력 끄기">입력 끄기</button>' : '') +
         '</div>' +
         (TOUCH ? '<button class="linklike" id="typeit"' + (typing ? ' hidden' : '') + '>직접 입력하기</button>' : '') +
@@ -1072,9 +1073,10 @@
   }
   function onSignedIn(u) {
     authUser = u; navAuth(); cleanAuthUrl();
-    var pending = null; try { pending = JSON.parse(sessionStorage.getItem("pa.pendingConsent") || "null"); } catch (e) {}
-    if (!consentOk(u) && pending && pending.age14 && pending.terms) {
-      sessionStorage.removeItem("pa.pendingConsent");
+    // 가입 화면에서 방금(10분 안) 나이 확인·약관 동의를 하고 구글로 넘어온 경우에만 그 동의를 계정에 적는다. 한 번 쓰면 지운다.
+    var pending = null; try { pending = JSON.parse(sessionStorage.getItem("pa.pendingConsent") || "null"); sessionStorage.removeItem("pa.pendingConsent"); } catch (e) {}
+    var fresh = pending && typeof pending.at === "string" && Date.now() - Date.parse(pending.at) < 600000 && Date.now() >= Date.parse(pending.at);
+    if (!consentOk(u) && fresh && pending.age14 === true && pending.terms === true) {
       sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: pending.at, terms_version: TERMS_VERSION } })
         .then(function (r) { if (r.data && r.data.user) authUser = r.data.user; afterLogin(); });
       return;
@@ -1086,7 +1088,7 @@
     var back = null; try { back = sessionStorage.getItem("pa.afterLogin"); sessionStorage.removeItem("pa.afterLogin"); } catch (e) {}
     if (!consentOk(authUser)) { go("#/login/consent", true); return; }   // 동의 기록 없이 들어온 경우
     var msg = "로그인했습니다."; try { msg = sessionStorage.getItem("pa.authMsg") || msg; sessionStorage.removeItem("pa.authMsg"); } catch (e) {}
-    if (back) { go(back, true); toast(msg); }
+    if (back && /^#\/[a-z\/]{0,30}$/.test(back)) { go(back, true); toast(msg); }
     else if (/^#\/(login|register)/.test(location.hash)) go("#/account", true);
     else route();
   }
@@ -1097,7 +1099,10 @@
     sb.auth.onAuthStateChange(function (event, session) { whenReady.then(function () {
       var u = session ? session.user : null;
       if (event === "SIGNED_IN" && u && (!authUser || authUser.id !== u.id)) { setTimeout(function () { onSignedIn(u); }, 0); return; }
-      if (event === "SIGNED_OUT") { authUser = null; navAuth(); route(); return; }
+      if (event === "SIGNED_OUT") {   // 세션 만료·다른 탭 로그아웃 등: 서버에 올라간 이 계정 기록은 이 기기에서 지운다
+        var was = authUser ? authUser.id : null; authUser = null; navAuth();
+        (was ? forgetAccountHere(was) : Promise.resolve()).then(route); return;
+      }
       if (u) { authUser = u; navAuth(); }
     }); });
     sb.auth.getSession().then(function (r) { return whenReady.then(function () { return r; }); }).then(function (r) {
@@ -1156,7 +1161,7 @@
         callback: function (resp) {
           if (withConsent) try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
           sb.auth.signInWithIdToken({ provider: "google", token: resp.credential, nonce: raw }).then(function (x) {
-            if (x.error) { toast("구글 로그인에 실패했습니다.\n" + x.error.message); return; }
+            if (x.error) { try { sessionStorage.removeItem("pa.pendingConsent"); } catch (e) {} toast("구글 로그인에 실패했습니다.\n" + x.error.message); return; }
             try { sessionStorage.setItem("pa.afterLogin", "#/account"); } catch (e) {}
             onSignedIn(x.data.user);
           });
@@ -1202,7 +1207,7 @@
       '</section>' +
       '<p class="switch">계정이 없나요? <a href="#/register">REGISTER · 가입하기</a></p>' +
       '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p></div>';
-    mountGoogle($("#gsi-login"), REQUIRE_CONSENT);
+    mountGoogle($("#gsi-login"), false);   // 로그인 화면에서는 동의를 받지 않았으므로 기록하지 않는다. 새 계정이면 동의 화면으로 간다.
     var fl = $("#f-login");
     fl.onsubmit = function (e) {
       e.preventDefault();
@@ -1428,13 +1433,22 @@
     if (/check constraint|violates/i.test(m)) return "형식이 맞지 않는 기록이 있어 올리지 못했습니다.";
     return "동기화하지 못했습니다. " + m.slice(0, 120);
   }
+  // 서버는 한 행을 2KB 미만만 받는다. 혹시 넘으면 긴 글자를 줄여서 보낸다(한 건 때문에 동기화 전체가 막히지 않게).
+  var enc = window.TextEncoder ? new TextEncoder() : null;
+  function bytes(o) { var t = JSON.stringify(o); return enc ? enc.encode(t).length : t.length * 3; }
+  function fitRow(d) {
+    if (bytes(d) < 1900) return d;
+    ["userAnswer", "prompt", "answer", "label"].forEach(function (k) { if (typeof d[k] === "string") d[k] = d[k].slice(0, 60); });
+    if (bytes(d) >= 1900) d.choices = null;
+    return d;
+  }
   function push(table, rows) {
     var i = 0;
     function next() {
       if (i >= rows.length) return Promise.resolve();
       var part = rows.slice(i, i + SYNC_BATCH); i += SYNC_BATCH;
       return sb.from(table).upsert(part.map(function (x) {
-        var d = Object.assign({}, x); delete d._s;
+        var d = fitRow(Object.assign({}, x)); delete d._s;
         return { user_id: authUser.id, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
       }), { onConflict: "user_id,id", ignoreDuplicates: true }).then(function (r) {
         if (r.error) throw r.error;
@@ -1521,26 +1535,7 @@
   window.addEventListener("online", function () { scheduleSync(1000); });
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") scheduleSync(1500); });
 
-  function viewPolicy(kind) {
-    var op = CFG.operatorEmail ? esc(CFG.operatorEmail) : "[운영자 연락 이메일 — 작성 예정]";
-    var body = kind === "privacy" ?
-      '<h1 class="h1">개인정보처리방침</h1><p class="notice">초안입니다. 정식 공개 전에 검토 후 확정합니다.</p>' +
-      '<h2 class="h2">1. 수집하는 항목</h2><p>로그인할 때 로그인 서비스(구글·카카오)가 넘겨주는 계정 식별자, 이메일, 이름(프로필에 있는 경우), 그리고 만 14세 이상 확인 여부와 약관 동의 시각.</p>' +
-      '<h2 class="h2">2. 이용 목적</h2><p>회원 식별과 로그인 유지, 학습 기록을 계정에 저장하고 여러 기기에서 이어 쓰기(추후 제공).</p>' +
-      '<h2 class="h2">3. 보관 기간</h2><p>회원 탈퇴 시 지체 없이 삭제합니다.</p>' +
-      '<h2 class="h2">4. 처리 위탁</h2><p>로그인과 데이터 보관을 위해 Supabase(서버 위치: 일본 도쿄)를 이용합니다.</p>' +
-      '<h2 class="h2">5. 만 14세 미만</h2><p>만 14세 미만은 법정대리인의 동의를 받은 경우에만 가입할 수 있습니다. 동의를 받기 위해 필요한 법정대리인의 성명과 연락처만 아동에게서 받을 수 있습니다.</p>' +
-      '<h2 class="h2">6. 이용자와 법정대리인의 권리</h2><p>열람, 정정, 삭제, 처리 정지, 동의 철회를 요청할 수 있습니다. 연락처: ' + op + '</p>' +
-      '<h2 class="h2">7. 로그인하지 않고 쓰는 경우</h2><p>학습 기록은 이용자 기기의 브라우저에만 저장되며 운영자에게 전송되지 않습니다.</p>'
-      :
-      '<h1 class="h1">이용약관</h1><p class="notice">초안입니다. 정식 공개 전에 검토 후 확정합니다.</p>' +
-      '<h2 class="h2">1. 서비스</h2><p>PLUS_ALPHA는 학습 문제 풀이와 그 기록을 보여주는 서비스입니다.</p>' +
-      '<h2 class="h2">2. 계정</h2><p>로그인은 선택입니다. 만 14세 미만은 법정대리인의 동의가 있어야 가입할 수 있습니다.</p>' +
-      '<h2 class="h2">3. 기록</h2><p>로그인하지 않은 경우 기록은 기기에만 저장되며, 브라우저 데이터를 지우면 사라질 수 있습니다.</p>' +
-      '<h2 class="h2">4. 문의</h2><p>' + op + '</p>';
-    app.innerHTML = '<div class="wrap narrow policy"><p class="eyebrow">' + (kind === "privacy" ? "PRIVACY" : "TERMS") + ' · v' + TERMS_VERSION + '</p>' + body +
-      '<p style="margin-top:32px"><a class="btn" href="javascript:history.back()">돌아가기</a></p></div>';
-  }
+
 
   /* ── RECORD ──────────────────────────────────────────── */
   /* ── RECORD helpers ──────────────────────────────────── */
