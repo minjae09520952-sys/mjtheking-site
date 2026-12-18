@@ -505,6 +505,7 @@ a.mode { display: block; }
   .wrap { padding-left: 16px; padding-right: 16px; }
   .startbar { padding-left: 16px; padding-right: 16px; }
   .sb b { font-size: 14px; }
+  .play-foot { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }   /* .wrap 여백과 맞춤 */
 }
 .record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .record-stats .k { overflow-wrap: anywhere; }
@@ -562,3 +563,5 @@ a.mode { display: block; }
 .totest .btn { width: 100%; }
 
 .policy-back { margin-top: 40px; }
+
+.btn.danger { color: var(--sub); border-style: dashed; }

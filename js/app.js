@@ -292,9 +292,23 @@
   }
   window.addEventListener("hashchange", function () { if (askClose) askClose(false); });
 
+  /* 화면에 보이는 세트 순서: 과목 → 난이도 → 묶음(제목에서 번호를 뺀 것, 그 묶음의 첫 세트 ID 순) → 번호.
+   * 목록·"다음 세트"·필터를 건 목록이 모두 같은 순서를 쓴다. */
+  function setBase(t) { return String(t).replace(/\s*\d+(\s*·.*)?$/, ""); }
+  function setNum(t) { var m = /(\d+)(\s*·.*)?$/.exec(t); return m ? +m[1] : 0; }
+  var DISPLAY = (function () {
+    var first = Object.create(null);
+    DATA.forEach(function (s) { var k = s.subject + "|" + s.level + "|" + setBase(s.title); if (!first[k] || s.id < first[k]) first[k] = s.id; });
+    function key(s) { return first[s.subject + "|" + s.level + "|" + setBase(s.title)]; }
+    return DATA.slice().sort(function (a, b) {
+      return a.subject < b.subject ? -1 : a.subject > b.subject ? 1 : a.level < b.level ? -1 : a.level > b.level ? 1 :
+        key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : (setNum(a.title) - setNum(b.title)) || (a.id < b.id ? -1 : 1);
+    });
+  })();
+  var DISPLAY_AT = Object.create(null); DISPLAY.forEach(function (s, i) { DISPLAY_AT[s.id] = i; });
   function nextSet(id) {
-    var i = DATA.findIndex(function (s) { return s.id === id; });
-    var cur = DATA[i], nx = DATA[i + 1];
+    var i = DISPLAY_AT[id]; if (i == null) return null;
+    var cur = DISPLAY[i], nx = DISPLAY[i + 1];
     return nx && nx.subject === cur.subject ? nx : null;
   }
 
@@ -569,17 +583,11 @@
         if (f.status !== "ALL" && setStats(s.id).status !== f.status) return false;
         if (!q) return true;
         if (norm(s.id).indexOf(q) >= 0 || norm(s.title).indexOf(q) >= 0) return true;
-        return s.words.some(function (w) { return norm(w.term).indexOf(q) >= 0 || norm(w.meaning).indexOf(q) >= 0; });
+        return s.words.some(function (w) { return [w.term, w.meaning].concat(w.alt || []).some(function (x) { return norm(x).indexOf(q) >= 0; }); });
       });
-      // 묶음: 난이도 → 제목 앞부분(번호 뺀 것). 묶음마다 머리글, 세트는 카드로 나눠 보인다.
-      function base(t) { return String(t).replace(/\s*\d+(\s*·.*)?$/, ""); }
-      function num(t) { var m = /(\d+)(\s*·.*)?$/.exec(t); return m ? m[1] : ""; }
-      var firstId = {};   // 묶음 순서 = 그 묶음의 첫 세트 ID 순 (명사 → 동사 → 형용사처럼 만든 순서)
-      list.forEach(function (s) { var k = s.level + "|" + base(s.title); if (!firstId[k] || s.id < firstId[k]) firstId[k] = s.id; });
-      list = list.slice().sort(function (a, b) {
-        var ka = firstId[a.level + "|" + base(a.title)], kb = firstId[b.level + "|" + base(b.title)];
-        return a.level < b.level ? -1 : a.level > b.level ? 1 : ka < kb ? -1 : ka > kb ? 1 : (+num(a.title) - +num(b.title)) || (a.id < b.id ? -1 : 1);
-      });
+      // 묶음: 난이도 → 제목 앞부분(번호 뺀 것). 묶음마다 머리글, 세트는 카드로 나눠 보인다. 순서는 DISPLAY.
+      var base = setBase, num = function (t) { return String(setNum(t) || ""); };
+      list.sort(function (a, b) { return DISPLAY_AT[a.id] - DISPLAY_AT[b.id]; });
       var seenW = {}; mine().r.forEach(function (r) { if (isAttempt(r)) seenW[r.wordId] = 1; });
       var html = "", lastLv = null, lastBase = null;
       list.forEach(function (s) {
@@ -599,7 +607,7 @@
         var tail = (/·\s*(.+)$/.exec(s.title) || [])[1];
         var seen = s.words.filter(function (w) { return seenW[w.id]; }).length;
         html += '<a class="set-card ' + st.status + '" href="#/set/' + s.id + '">' +
-          '<span class="no">' + String(num(s.title)).padStart(2, "0") + '</span>' +
+          '<span class="no">' + String(num(s.title) || (list.filter(function (x) { return x.level === s.level && base(x.title) === b; }).indexOf(s) + 1)).padStart(2, "0") + '</span>' +
           '<span class="body">' +
             '<span class="pv' + (code === "HNJ" ? ' hanja' : '') + '">' + s.words.slice(0, code === "HNJ" ? 6 : 4).map(function (w) { return esc(w.term); }).join(code === "HNJ" ? " " : " · ") + '</span>' +
             '<span class="sub2"><span class="mono-id">' + s.id + '</span>' + (tail ? ' · ' + esc(tail) : '') + ' · ' + s.words.length + '개</span>' +
@@ -1312,8 +1320,8 @@
       });
     };
     $("#c-no").onclick = function () {
-      // 동의 전에는 계정 정보를 쓰지 않고 바로 로그아웃
-      sb.auth.signOut().then(function () { authUser = null; navAuth(); loginState.age = "u14"; go("#/login", true); });
+      // 동의를 받을 수 없으므로 방금 만들어진 계정을 지우고 나간다 (이메일 등 계정 정보를 남기지 않음)
+      deleteMyAccount(false).then(function () { loginState.age = "u14"; go("#/login", true); });
     };
   }
 
@@ -1331,10 +1339,21 @@
       '<p class="sub" style="margin:4px 0 0">' + esc(u.email || "이메일 없음") + '</p>' +
       '<section class="rec-sec"><p class="eyebrow">SYNC · 기록 동기화</p><div id="sync-box"></div></section>' +
       '<section class="rec-sec"><div class="btn-row"><button class="btn" id="logout">로그아웃</button></div>' +
-        '<p class="sub" style="margin:12px 0 0">로그아웃해도 이 기기에 저장된 기록은 그대로 남습니다.</p></section>' +
+        '<p class="sub" style="margin:12px 0 0">로그아웃하면 이 계정의 기록은 이 기기에서 지워지고, 다시 로그인하면 서버에서 돌아옵니다.</p></section>' +
+      '<section class="rec-sec"><p class="eyebrow">회원 탈퇴</p><p class="sub" style="margin:0 0 12px">계정과 서버에 저장된 학습 기록을 모두 지웁니다. 되돌릴 수 없습니다.</p>' +
+        '<div class="btn-row"><button class="btn danger" id="delete-account">회원 탈퇴</button></div></section>' +
       '<p class="sub"><a href="privacy.html">개인정보처리방침</a> · <a href="terms.html">이용약관</a></p>' +
       '</div>';
     drawSyncBox();
+    $("#delete-account").onclick = function () {
+      ask({ lines: ["회원 탈퇴할까요?"], note: "계정과 서버에 저장된 학습 기록이 모두 지워집니다.\n이 기기에 있는 이 계정 기록도 지웁니다.\n되돌릴 수 없습니다.", confirm: "탈퇴",
+        onConfirm: function () {
+          setTimeout(function () {
+            ask({ lines: ["정말 탈퇴할까요?"], note: "필요하면 먼저 RECORD에서 백업을 내보내 두세요.", confirm: "탈퇴하기",
+              onConfirm: function () { deleteMyAccount(true); } });
+          }, 0);
+        } });
+    };
     $("#logout").onclick = function () {
       ask({ lines: ["로그아웃할까요?"], note: "이 계정의 기록은 이 기기에서 지웁니다.\n서버에 저장돼 있어서 다시 로그인하면 돌아옵니다.\n(여럿이 쓰는 컴퓨터에서 남이 보지 못하게)", confirm: "로그아웃",
         onConfirm: function () {
@@ -1375,6 +1394,33 @@
     var left = state.records.filter(function (x) { return x.uid === id; }).length;
     return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
       .then(function () { if (!IDB) persist(); return left; });
+  }
+
+  /* 회원 탈퇴: 서버 함수 delete_my_account (supabase/schema.sql 8번)로 본인 계정을 지운다.
+   * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. */
+  function deleteMyAccount(loud) {
+    var id = authUser && authUser.id; if (!id || !sb) return Promise.resolve();
+    return sb.rpc("delete_my_account").then(function (r) {
+      if (r.error) throw r.error;
+      var goneR = state.records.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
+      var goneS = state.sessions.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
+      state.records = state.records.filter(function (x) { return x.uid !== id; });
+      state.sessions = state.sessions.filter(function (x) { return x.uid !== id; });
+      dirty.records = dirty.records.filter(function (x) { return x.uid !== id; });
+      dirty.sessions = dirty.sessions.filter(function (x) { return x.uid !== id; });
+      delete state.activeAll[id]; ownVer++;
+      var all = load("sync", {}); delete all[id]; save("sync", all);
+      return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
+        .then(function () { persist(); return sb.auth.signOut({ scope: "local" }).catch(function () {}); })
+        .then(function () { authUser = null; navAuth(); if (loud) { toast("탈퇴했습니다.\n계정과 기록을 모두 지웠습니다."); go("#/", true); } });
+    }).catch(function (e) {
+      // 서버 함수가 아직 없거나 실패: 로그아웃만 하고 운영자에게 요청하도록 안내
+      return sb.auth.signOut({ scope: "local" }).catch(function () {}).then(function () {
+        authUser = null; navAuth();
+        toast("탈퇴를 처리하지 못했습니다.\n" + (CFG.operatorEmail || "운영자") + "로 탈퇴를 요청해 주세요.");
+        if (loud) go("#/", true);
+      });
+    });
   }
 
   /* ── SYNC: 계정 기록 동기화 ─────────────────────────────
@@ -1725,7 +1771,7 @@
         state.records = state.records.concat(addR).sort(byAt);
         state.sessions = state.sessions.concat(addS);
         addR.forEach(function (x) { markDirty("records", x); }); addS.forEach(function (x) { markDirty("sessions", x); });
-        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n중복" + (bad ? "과 형식이 맞지 않는 " + bad + "개" : "") + "는 제외했습니다."); viewRecord();
+        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n" + (bad ? "중복과 형식이 맞지 않는 " + bad + "개는 제외했습니다." : "중복은 제외했습니다.")); viewRecord();
       } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
     };
     rd.readAsText(file);

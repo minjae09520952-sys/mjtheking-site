@@ -114,3 +114,15 @@ drop trigger if exists pa_records_limit on public.pa_records;
 drop trigger if exists pa_sessions_limit on public.pa_sessions;
 create trigger pa_records_limit  after insert on public.pa_records  referencing new table as new_rows for each statement execute function public.pa_limit();
 create trigger pa_sessions_limit after insert on public.pa_sessions referencing new table as new_rows for each statement execute function public.pa_limit();
+
+-- 8) 회원 탈퇴: 로그인한 본인 계정만 지운다. 기록·세션은 on delete cascade로 함께 지워진다.
+--    (만 14세 미만이라 동의를 거절한 경우에도 이 함수로 방금 만든 계정을 바로 지운다)
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not signed in'; end if;
+  delete from auth.users where id = me;
+end $$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
