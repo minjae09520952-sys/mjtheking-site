@@ -556,3 +556,7 @@ a.mode { display: block; }
 .rv-segs i { height: 5px; }
 .rv-extra { margin-top: 12px; }
 .due-line.off { color: var(--dim); }
+
+.totest { margin: calc(var(--u)*3) 0 calc(var(--u)*1); padding: calc(var(--u)*2.5); border: 1px solid var(--text); display: grid; gap: calc(var(--u)*2); }
+.totest .sub { margin: 0; }
+.totest .btn { width: 100%; }

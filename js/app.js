@@ -849,6 +849,8 @@
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
           '<div class="sub">새로운 문제 풀이 기록</div>' +
         '</div>' +
+        (toTest.length ? '<div class="totest"><p class="sub">RECALL은 떠올리는 연습이라 복습 단계가 올라가지 않습니다.<br>같은 단어를 TEST로 확인하세요.</p>' +
+          '<button class="btn solid" id="totest">TEST로 확인 · ' + toTest.length + '개</button></div>' : '') +
         '<div class="stats">' +
           '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.attempts + '</small></div></div>' +
           '<div><div class="k">SPEED</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
@@ -869,7 +871,6 @@
               '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
         '<div class="btn-row result-actions">' +
-          (toTest.length ? '<button class="btn solid" id="totest">TEST로 확인 · ' + toTest.length + '</button>' : '') +
           (wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">오답만 다시 풀기 · ' + wrong.length + '</button>' : '') +
           (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
           (rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : rv.setId ? 'REVIEW로 돌아가기' : '오늘 복습 끝 · 돌아가기') + '</a>'
