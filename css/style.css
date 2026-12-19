@@ -595,3 +595,5 @@ a.mode { display: block; }
 .rec-sub .ko, .record-stats .ko { font-size: 11px; color: var(--dim); margin-top: 2px; }
 .gsi-alt { margin-top: calc(var(--u)*2); display: grid; gap: 8px; }
 .gsi-alt .sub { margin: 0; font-size: 12px; }
+
+.stat-note.nw span { white-space: nowrap; }   /* 기준 문구가 숫자 중간에서 끊기지 않게 */

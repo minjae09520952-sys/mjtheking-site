@@ -1068,7 +1068,7 @@
           '<div><div class="k">SPEED</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
             (sum.mode !== "TEST" ? '<div class="stat-note">RECALL은 스스로 채점이라 속도 점수를 매기지 않습니다</div>' :
             (sp.avgMs != null ? '<div class="stat-note">정답 평균 ' + (sp.avgMs / 1000).toFixed(1) + '초</div>' : '') +
-            '<div class="stat-note">문제마다 점수를 매겨 평균: 정답 1.5초 이내 100점, 10초 이상 0점, 오답 0점</div>') + '</div>' +
+            '<div class="stat-note nw"><span>정답 1.5초↓ 100</span> · <span>10초↑ 0</span> · <span>오답 0</span></div>') + '</div>' +
           '<div><div class="k">SKIPPED</div><div class="v">' + sum.skipped + '</div></div>' +
         '</div>' +
         '<div class="lifetime-block">' +
