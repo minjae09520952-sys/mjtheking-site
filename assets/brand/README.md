@@ -8,6 +8,8 @@
 | plus_alpha_mark_on_light.svg | 밝은 배경 |
 | plus_alpha_mark_small_on_dark.svg | 32px 이하 (파비콘 등), 어두운 배경 |
 | plus_alpha_mark_small_on_light.svg | 32px 이하, 밝은 배경 |
+| plus_alpha_favicon.svg | 브라우저 탭 아이콘. 원래 로고(9줄)를 검은 둥근 사각형 위에, 여백을 줄여서 |
+| plus_alpha_mark_tight_on_dark.svg | 사이트 메뉴줄. 원래 로고를 여백 없이 (22px, 좁은 화면 18px, 340px 이하는 글자 없이 로고만) |
 
 워드마크: Inter 600, `PLUS` + 긴 직선 + `ALPHA`.
 

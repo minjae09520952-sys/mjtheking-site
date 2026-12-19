@@ -35,7 +35,8 @@ button, input { font: inherit; color: inherit; }
   max-width: 1040px; margin: 0 auto; padding: calc(var(--u)*3) calc(var(--u)*3);
   border-bottom: 1px solid var(--line);
 }
-.brand { font-family: var(--font-en); font-weight: 600; letter-spacing: .04em; font-size: 14px; }
+.brand { font-family: var(--font-en); font-weight: 600; letter-spacing: .04em; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; flex: none; margin-right: calc(var(--u)*2); }
+.brand-mark { width: 22px; height: 22px; flex: none; display: block; }   /* 로고 4번 VOLUME */
 .topnav { display: flex; gap: calc(var(--u)*3); }
 .topnav a { font-family: var(--font-en); font-size: 13px; letter-spacing: .08em; color: var(--sub); transition: color var(--t); }
 .topnav a:hover, .topnav a.on { color: var(--text); }
@@ -597,3 +598,6 @@ a.mode { display: block; }
 .gsi-alt .sub { margin: 0; font-size: 12px; }
 
 .stat-note.nw span { white-space: nowrap; }   /* 기준 문구가 숫자 중간에서 끊기지 않게 */
+
+@media (max-width: 420px) { .brand { gap: 6px; margin-right: 10px; } .brand-mark { width: 18px; height: 18px; } }
+@media (max-width: 340px) { .brand span { display: none; } .brand-mark { width: 22px; height: 22px; } }   /* 아주 좁은 화면은 로고만 */
