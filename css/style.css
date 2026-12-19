@@ -522,9 +522,10 @@ a.mode { display: block; }
 .segs i.done { background: #6a6a6a; }
 .segs i.cur { background: var(--text); animation: segpulse .5s ease-out; }
 @keyframes segpulse { from { transform: scaleY(2.2); } to { transform: scaleY(1); } }
-.stage.enter { animation: stagein .22s ease-out both; }
-@keyframes stagein { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .stage.enter, .segs i.cur { animation: none; } }
+/* 새 문제 등장: 문제 글자만 살짝 올라온다. 버튼은 움직이지 않는다(누르려는 자리가 옮겨 다니지 않게) */
+.stage.enter > .prompt, .stage.enter > .ask { animation: stagein .16s ease-out both; }
+@keyframes stagein { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .stage.enter > .prompt, .stage.enter > .ask, .segs i.cur { animation: none; } }
 
 /* ── 세트 목록: 묶음 머리글 + 카드 ── */
 .sets { border-top: 0; }

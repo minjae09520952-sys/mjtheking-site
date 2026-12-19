@@ -893,10 +893,10 @@
     var p = s.queue[s.index], t0 = performance.now(), revealed = false, busy = false;
     // 새 문제가 뜬 직후 잠깐은 입력을 받지 않는다: 앞 문제에서 연달아 누른 키·두 번 탭이
     // 아직 보지도 못한 다음 문제에 적용되지 않도록 (등장 애니메이션 시간과 맞춤)
-    // 키보드는 0.45초, 클릭·탭은 0.3초. 한 문제를 읽고 판단하는 데 이보다 짧게 걸릴 수는 없으므로
-    // 이 안에 들어온 입력은 앞 문제에서 이어진 것으로 보고 버린다. (TEST·RECALL·건너뛰기 모두)
+    // 앞 문제에서 이어진 입력(두 번 탭, 연달아 누른 키)이 새 문제에 적용되지 않게 아주 잠깐만 막는다.
+    // 너무 길면 빠르게 푸는 사람에게 버튼이 먹통처럼 느껴지므로 짧게: 탭 0.12초, 키 0.25초. (TEST·RECALL·건너뛰기 모두)
     var T = window.PA_INPUT_LOCK_MS;   // 자동 테스트에서만 바꿈
-    var LOCK_KEY = typeof T === "number" ? T : 450, LOCK_PTR = typeof T === "number" ? T : (REDUCED ? 150 : 300);
+    var LOCK_KEY = typeof T === "number" ? T : 250, LOCK_PTR = typeof T === "number" ? T : 120;
     function ready() { return performance.now() - t0 >= (inKey ? LOCK_KEY : LOCK_PTR); }
 
     app.innerHTML =
