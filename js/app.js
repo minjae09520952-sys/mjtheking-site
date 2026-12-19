@@ -372,6 +372,7 @@
    *        때가 되기 전에 또 맞힌 것(벼락치기)은 올리지 않는다.
    * 상태는 저장하지 않고 풀이 기록에서 매번 다시 계산한다 → 백업·가져오기와 항상 일치. */
   var BOX_DAYS = [0, 1, 3, 7, 14, 30], DAY_MS = 86400000;
+  function sameDay(a, b) { var x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
   function reviewState() {
     var st = {};
     mine().r.forEach(function (r) {
@@ -389,7 +390,8 @@
         // 내려간 단어는 내일 다시 보고, 맞히면 거기서부터 다시 올라간다.
         w.ans = t;
         if (w.box === 0) w.due = t;
-        else { w.box = Math.max(1, w.box - 2); w.due = t + DAY_MS; }
+        else if (w.lapse && sameDay(w.lapse, t)) { /* 같은 날 이미 내려간 단어(예: RECALL에서 틀리고 바로 TEST에서 또 틀림)는 한 번만 내린다 */ }
+        else { w.box = Math.max(1, w.box - 2); w.due = t + DAY_MS; w.lapse = t; }
       } else {
         // 건너뛰기: 단계는 그대로. 오늘 복습 목록에서는 맨 뒤로.
         w.skip = t;
@@ -1026,10 +1028,11 @@
     var isH = rv ? rv.subject === "HNJ" : sum.setId.indexOf("HNJ") === 0;
     var rvi = rv ? reviewInfo(rv.subject, rv.setId) : null, leftDue = rvi ? rvi.left : 0;
     // RECALL 복습 뒤에는 같은 단어를 TEST로 확인해야 상자가 올라간다
+    // RECALL 복습 뒤 TEST로 확인할 단어: 이번에 나온 단어 전부 (맞음·틀림·건너뜀 모두).
+    // 틀린 단어는 상자가 내려가 내일로 미뤄져도, 오늘 TEST로 한 번 더 확인한다.
     var toTest = [];
     if (rv && sum.mode === "RECALL") {
-      var dueSet = {}; rvi.due.forEach(function (x) { dueSet[x.id] = 1; });
-      recs.forEach(function (r) { if (dueSet[r.wordId] && toTest.indexOf(r.wordId) < 0) toTest.push(r.wordId); });
+      recs.forEach(function (r) { if (WORDS[r.wordId] && toTest.indexOf(r.wordId) < 0) toTest.push(r.wordId); });
       toTest = toTest.slice(0, REVIEW_MAX);
     }
 
