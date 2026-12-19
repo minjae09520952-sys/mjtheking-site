@@ -317,13 +317,28 @@
 
   /* ── Stats ───────────────────────────────────────────── */
   function isAttempt(r) { return r.result === "correct" || r.result === "wrong"; }
+  /* 노력 기록(EFFORT): 쌓이기만 하고 줄지 않는 숫자들.
+   * attempts 누적 풀이 · unique 서로 다른 단어 · days 공부한 날(총) · best 하루 최다 풀이 */
   function lifetime() {
-    var attempts = 0, correct = 0, skipped = 0, uniq = {};
+    var attempts = 0, correct = 0, skipped = 0, uniq = Object.create(null), byDay = Object.create(null);
     mine().r.forEach(function (r) {
-      if (isAttempt(r)) { attempts++; uniq[r.wordId] = 1; if (r.result === "correct") correct++; }
-      else if (r.result === "skipped") skipped++;
+      if (isAttempt(r)) {
+        attempts++; uniq[r.wordId] = (uniq[r.wordId] || 0) + 1; if (r.result === "correct") correct++;
+        var k = dayKey(new Date(r.at)); byDay[k] = (byDay[k] || 0) + 1;
+      } else if (r.result === "skipped") skipped++;
     });
-    return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length };
+    var days = Object.keys(byDay), best = 0; days.forEach(function (k) { if (byDay[k] > best) best = byDay[k]; });
+    return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length, seen: uniq, days: days.length, best: best, byDay: byDay };
+  }
+  var TOTAL_WORDS = { ENG: 0, HNJ: 0 }; DATA.forEach(function (s) { TOTAL_WORDS[s.subject] += s.words.length; });
+  /* 단어 모자이크(홈 미리보기): 전체 단어를 작은 칸으로 깔고 풀어 본 단어만 밝힌다 */
+  function wordMosaic(seen) {
+    return ["ENG", "HNJ"].map(function (code) {
+      var n = 0, cells = "";
+      DISPLAY.forEach(function (s) { if (s.subject !== code) return; s.words.forEach(function (w) { var on = seen[w.id]; if (on) n++; cells += on ? '<i class="on"></i>' : '<i></i>'; }); });
+      return '<div class="mosaic-row"><div class="mosaic-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">' + fmt(n) + ' / ' + fmt(TOTAL_WORDS[code]) + '</span></div>' +
+        '<div class="mosaic" aria-label="' + SUBJECT[code].name + ' 전체 ' + TOTAL_WORDS[code] + '개 중 ' + n + '개 풀어 봄">' + cells + '</div></div>';
+    }).join("");
   }
   function setStats(setId) {
     var M = mine();
@@ -574,15 +589,18 @@
         '<section class="lifetime" aria-label="누적 기록">' +
           '<p class="eyebrow">LIFETIME RECORD</p>' +
           '<div class="big-num">' + fmt(L.attempts) + '</div>' +
-          '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 서로 다른 단어 ' + fmt(L.unique) + '개' : '') + '</div>' +
+          '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div>' +
           backupNote() +
         '</section>' +
+        '<a class="home-words" href="#/record" aria-label="풀어 본 단어 보기">' +
+          '<p class="eyebrow">WORDS · ' + fmt(L.unique) + ' / ' + fmt(TOTAL_WORDS.ENG + TOTAL_WORDS.HNJ) + '</p>' +
+          '<p class="sub ko-line">풀어 본 단어가 하나씩 밝아집니다</p>' +
+          wordMosaic(L.seen) +
+        '</a>' +
         '<ul class="menu">' +
           '<li><a href="#/problems"><span class="n">01</span><span class="t">PROBLEMS</span><span class="d">영단어 · 한자</span></a></li>' +
           '<li><a href="#/record"><span class="n">02</span><span class="t">RECORD</span><span class="d">기록 · 백업</span></a></li>' +
           '<li><a href="' + (authUser ? '#/account' : '#/login') + '"><span class="n">03</span><span class="t">' + (authUser ? 'ACCOUNT' : 'LOGIN / REGISTER') + '</span><span class="d">' + (authUser ? '계정 · 동기화' : '기록 동기화 · 선택') + '</span></a></li>' +
-          '<li><span class="later"><span class="n">04</span><span class="t">RANKING</span><span class="d">추후</span></span></li>' +
-          '<li><span class="later"><span class="n">05</span><span class="t">SUPPORT</span><span class="d">추후</span></span></li>' +
         '</ul>' +
       '</div>';
   }
@@ -730,7 +748,6 @@
           (function () { var n = reviewInfo(set.subject, set.id).due.length;
             return '<a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
               (n ? '이 세트에서 지금 복습할 단어 ' + n + '개' : '이 세트는 지금 복습할 단어가 없습니다.') + '</div></a>'; })() +
-          '<div class="mode later"><div class="t">CREATE</div><div class="d">직접 출제 — P1</div></div>' +
         '</div>' +
         '<div id="study"></div>' +
         // 휴대폰: 엄지가 닿는 하단 고정 시작 바 (목록의 RECALL·TEST 칸은 휴대폰에서 숨김)
@@ -1296,9 +1313,15 @@
     };
     if (!CFG.googleClientId || !(window.crypto && crypto.subtle)) return fallback();
     el.innerHTML = '<div class="gsi-wait sub">구글 로그인 준비 중…</div>';
+    // 어떤 경우에도 "준비 중"에서 멈추지 않게: 6초 안에 구글 버튼이 안 뜨면(차단·오류·느린 연결) 대체 버튼을 보여 준다.
+    // 대체 버튼은 Supabase를 거치는 구글 로그인(주소창에 supabase.co가 잠깐 보임)이다.
+    var settled = false;
+    var guard = setTimeout(function () { if (!settled && el.isConnected) { settled = true; fallback(); } }, 6000);
+    function useFallback() { if (settled || !el.isConnected) return; settled = true; clearTimeout(guard); fallback(); }
     var raw = Array.from(crypto.getRandomValues(new Uint8Array(32))).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    Promise.all([loadGIS(), sha256hex(raw)]).then(function (r) {
-      if (!r[0] || !el.isConnected) return el.isConnected && fallback();
+    Promise.all([loadGIS(), sha256hex(raw)]).catch(function () { return [false]; }).then(function (r) {
+      if (settled) return;
+      if (!r[0] || !el.isConnected) return useFallback();
       google.accounts.id.initialize({
         client_id: CFG.googleClientId, nonce: r[1], ux_mode: "popup", auto_select: false, itp_support: true,
         callback: function (resp) {
@@ -1310,8 +1333,25 @@
           });
         }
       });
+      settled = true; clearTimeout(guard);
       el.innerHTML = "";
-      google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", locale: "ko", logo_alignment: "center", width: Math.min(400, Math.max(200, el.clientWidth || 320)) });
+      try {
+        google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "rectangular", text: "continue_with", locale: "ko", logo_alignment: "center", width: Math.min(400, Math.max(200, el.clientWidth || 320)) });
+      } catch (e) { settled = false; return useFallback(); }
+      // 브라우저가 구글 버튼(iframe)을 막아 빈칸이 되면, 3초 뒤 아래에 대체 버튼을 붙인다 (예: Brave 실드)
+      setTimeout(function () {
+        if (!el.isConnected) return;
+        var fr = el.querySelector("iframe"), ok = fr && fr.getBoundingClientRect().height > 10;
+        if (!ok && !el.querySelector(".gsi-alt")) {
+          var d = document.createElement("div"); d.className = "gsi-alt";
+          d.innerHTML = '<p class="sub">구글 버튼이 보이지 않으면</p><button class="btn login-btn" type="button">구글로 계속하기</button>';
+          d.querySelector("button").onclick = function () {
+            if (withConsent) try { sessionStorage.setItem("pa.pendingConsent", JSON.stringify({ age14: true, terms: true, at: new Date().toISOString() })); } catch (e) {}
+            signIn("google");
+          };
+          el.appendChild(d);
+        }
+      }, 3000);
     });
   }
 
@@ -1758,9 +1798,8 @@
       return r ? (r.dir === "F" ? r.prompt : r.answer) : id;
     }
 
-    // 오늘 · 최근 7일
-    var now = new Date(), todayK = dayKey(now), week = 0;
-    for (var i = 0; i < 7; i++) { var d = new Date(now); d.setDate(now.getDate() - i); week += byDay[dayKey(d)] || 0; }
+    // 오늘 · 공부한 날(총) · 하루 최다 — 오늘을 빼면 모두 줄지 않는 숫자
+    var now = new Date(), todayK = dayKey(now);
     var today = byDay[todayK] || 0;
 
     // 종이 환산(PAPER)은 실물 기록 규격을 정한 뒤 다시 넣는다 (PER_PAGE, SHEET_MM 보관)
@@ -1794,9 +1833,9 @@
           '<div class="big-num">' + fmt(L.attempts) + '</div>' +
           '<div class="sub">누적 문제 풀이</div>' +
           '<div class="rec-sub">' +
-            '<div><div class="k">TODAY</div><div class="v">+' + fmt(today) + '</div></div>' +
-            '<div><div class="k">7 DAYS</div><div class="v">+' + fmt(week) + '</div></div>' +
-            '<div><div class="k">DAYS</div><div class="v">' + fmt(Object.keys(byDay).length) + '<small> 일</small></div></div>' +
+            '<div><div class="k">TODAY</div><div class="v">+' + fmt(today) + '</div><div class="ko">오늘 푼 문제</div></div>' +
+            '<div><div class="k">DAYS</div><div class="v">' + fmt(L.days) + '<small> 일</small></div><div class="ko">공부한 날 (총)</div></div>' +
+            '<div><div class="k">BEST_DAY</div><div class="v">' + fmt(L.best) + '</div><div class="ko">하루 최다 풀이</div></div>' +
           '</div>' +
         '</div>' +
 
@@ -1812,19 +1851,45 @@
           '<div class="legend"><span><i class="tile-l new"></i>NEW</span><span><i class="tile-l prog"></i>IN PROGRESS</span><span><i class="tile-l done"></i>DONE</span></div>' +
         '</section>' +
 
-        '<div class="record-stats">' +
-          '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어본 서로 다른 단어·한자</div></div>' +
-          '<div><div class="k">MASTERED_WORDS</div><div class="v na">판정 기준 미확정</div><div class="note">숙달 판정은 기준을 정한 뒤 표시합니다.</div></div>' +
-          '<div><div class="k">SKIPPED</div><div class="v">' + fmt(L.skipped) + '</div><div class="note">미응답은 풀이 수에 포함하지 않습니다.</div></div>' +
-          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(M.s.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
-        '</div>' +
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">EFFORT</p><p class="sub ko-line">쌓이기만 하고 줄지 않는 기록</p>' +
+          '<div class="record-stats">' +
+            '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">누적 문제 풀이 (건너뛰기 제외)</div></div>' +
+            '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어 본 서로 다른 단어·한자</div></div>' +
+            '<div><div class="k">SESSIONS</div><div class="v">' + fmt(M.s.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
+            '<div><div class="k">SKIPPED</div><div class="v">' + fmt(L.skipped) + '</div><div class="note">건너뛴 문제. 풀이 수에는 넣지 않습니다.</div></div>' +
+          '</div>' +
+        '</section>' +
 
         '<section class="rec-sec">' +
-          '<p class="eyebrow">WORDS · ' + fmt(order.length) + ' · 눌러서 이력 보기</p>' +
-          (order.length ? '<div class="wall">' + order.map(function (id) {
-            var t = termOf(id), h = /^HNJ/.test(id);
-            return '<button class="w-item ' + (h ? "hanja" : "en") + (seen[id] >= 5 ? " many" : "") + '" data-word="' + esc(id) + '">' + esc(t) + '</button>';
-          }).join("") + '</div>' : '<div class="empty">아직 기록이 없습니다.</div>') +
+          '<p class="eyebrow">LEVEL</p><p class="sub ko-line">지금 실력 상태 · 틀리면 내려갈 수 있습니다</p>' +
+          (function () {
+            var dn = 0; DATA.forEach(function (x) { if (setStats(x.id).status === "done") dn++; });
+            var b = [0, 0, 0, 0, 0, 0];
+            ["ENG", "HNJ"].forEach(function (c) { var ri = reviewInfo(c); ri.boxes.forEach(function (v, k) { b[k] += v; }); });
+            var longT = b[3] + b[4] + b[5];
+            return '<div class="record-stats">' +
+              '<div><div class="k">DONE_SETS</div><div class="v">' + fmt(dn) + '<small> / ' + DATA.length + '</small></div><div class="note">TEST에서 모든 단어에 답한 세트</div></div>' +
+              '<div><div class="k">LONG_TERM</div><div class="v">' + fmt(longT) + '</div><div class="note">복습 간격이 7일 이상인 단어. 틀리면 줄어듭니다.</div></div>' +
+            '</div>';
+          })() +
+        '</section>' +
+
+        '<section class="rec-sec">' +
+          '<p class="eyebrow">WORDS · ' + fmt(order.length) + ' / ' + fmt(TOTAL_WORDS.ENG + TOTAL_WORDS.HNJ) + '</p>' +
+          '<p class="sub ko-line">전체 단어 중 풀어 본 단어가 밝아집니다 · 눌러서 이력 보기</p>' +
+          '<div class="w-legend"><span><i class="lg un"></i>아직</span><span><i class="lg seen"></i>풀어 봄</span><span><i class="lg many"></i>5번 이상</span></div>' +
+          ["ENG", "HNJ"].map(function (code) {
+            var n = 0, h = code === "HNJ", inData = Object.create(null), html = "";
+            DISPLAY.forEach(function (st) { if (st.subject !== code) return; st.words.forEach(function (w) {
+              inData[w.id] = 1;
+              if (seen[w.id]) { n++; html += '<button class="w-item ' + (h ? "hanja" : "en") + (seen[w.id] >= 5 ? " many" : "") + '" data-word="' + esc(w.id) + '">' + esc(w.term) + '</button>'; }
+              else html += '<span class="w-item un ' + (h ? "hanja" : "en") + '" aria-hidden="true">' + esc(w.term) + '</span>';
+            }); });
+            // 데이터에서 빠진 단어도 기록은 남아 있으므로 끝에 붙인다
+            order.forEach(function (id) { if (!inData[id] && id.slice(0, 3) === code) html += '<button class="w-item ' + (h ? "hanja" : "en") + ' gone" data-word="' + esc(id) + '">' + esc(termOf(id)) + '</button>'; });
+            return '<div class="wall-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">' + fmt(n) + ' / ' + fmt(TOTAL_WORDS[code]) + '</span></div><div class="wall">' + html + '</div>';
+          }).join("") +
         '</section>' +
 
         '<section class="rec-sec">' +

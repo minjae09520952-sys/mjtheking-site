@@ -403,7 +403,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 
 .record-stats { margin-top: 0; border-top: 0; }
 .w-item { background: none; border: 0; padding: 2px 0; font: inherit; font-size: 12px; color: var(--sub); cursor: pointer; min-height: 28px; }
-.w-item.hanja { font-family: var(--font-hanja); font-size: 18px; color: var(--text); }
+.w-item.hanja { font-family: var(--font-hanja); font-size: 18px; color: var(--sub); }
 .w-item.many { color: var(--text); }
 .w-item:active { color: #fff; text-decoration: underline; }
 
@@ -572,3 +572,26 @@ a.mode { display: block; }
 
 .done-rule { margin: calc(var(--u)*2) 0 0; font-size: 13px; color: var(--sub); line-height: 1.6; }
 .done-rule b { color: var(--text); font-weight: 600; }
+
+/* ── 노력이 보이는 단어 모자이크·단어 벽 ── */
+.home-words { display: block; margin-top: calc(var(--u)*5); padding-top: calc(var(--u)*3); border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.home-words .eyebrow { margin-bottom: 4px; }
+.ko-line { margin: 0 0 calc(var(--u)*2); font-size: 13px; }
+.mosaic-row { margin-top: calc(var(--u)*1.5); }
+.mosaic-h, .wall-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.mosaic-h .en, .wall-h .en { font-family: var(--font-en); font-size: 11px; letter-spacing: .12em; color: var(--sub); }
+.mosaic-h .sub, .wall-h .sub { font-size: 12px; font-variant-numeric: tabular-nums; }
+.mosaic { display: flex; flex-wrap: wrap; gap: 2px; }
+.mosaic i { width: 5px; height: 5px; background: #262626; }
+.mosaic i.on { background: var(--text); }
+.wall-h { margin-top: calc(var(--u)*3); }
+.w-item.un { color: #3c3c3c; cursor: default; }
+.w-item.hanja.un { color: #3c3c3c; }
+.w-item.gone { text-decoration: line-through; }
+.w-legend { display: flex; gap: calc(var(--u)*2); font-size: 12px; color: var(--dim); margin-bottom: calc(var(--u)*1); }
+.w-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { display: inline-block; width: 10px; height: 10px; }
+.lg.un { background: #3c3c3c; } .lg.seen { background: var(--sub); } .lg.many { background: var(--text); }
+.rec-sub .ko, .record-stats .ko { font-size: 11px; color: var(--dim); margin-top: 2px; }
+.gsi-alt { margin-top: calc(var(--u)*2); display: grid; gap: 8px; }
+.gsi-alt .sub { margin: 0; font-size: 12px; }
