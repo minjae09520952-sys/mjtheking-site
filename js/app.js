@@ -330,16 +330,46 @@
     var days = Object.keys(byDay), best = 0; days.forEach(function (k) { if (byDay[k] > best) best = byDay[k]; });
     return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length, seen: uniq, days: days.length, best: best, byDay: byDay };
   }
-  var TOTAL_WORDS = { ENG: 0, HNJ: 0 }; DATA.forEach(function (s) { TOTAL_WORDS[s.subject] += s.words.length; });
-  /* 단어 모자이크(홈 미리보기): 전체 단어를 작은 칸으로 깔고 풀어 본 단어만 밝힌다 */
-  function wordMosaic(seen) {
-    return ["ENG", "HNJ"].map(function (code) {
-      var n = 0, cells = "";
-      DISPLAY.forEach(function (s) { if (s.subject !== code) return; s.words.forEach(function (w) { var on = seen[w.id]; if (on) n++; cells += on ? '<i class="on"></i>' : '<i></i>'; }); });
-      return '<div class="mosaic-row"><div class="mosaic-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">' + fmt(n) + ' / ' + fmt(TOTAL_WORDS[code]) + '</span></div>' +
-        '<div class="mosaic" aria-label="' + SUBJECT[code].name + ' 전체 ' + TOTAL_WORDS[code] + '개 중 ' + n + '개 풀어 봄">' + cells + '</div></div>';
-    }).join("");
+  /* PAPER: 푼 문제를 A4에 빽빽하게(글 흐름 · 7pt · 1단) 이어 적으면 몇 장인지.
+   * 실제 A4 PDF로 뽑아 센 값: 한 장에 약 647문제 (2026-12-20 측정). 나중에 A4 출력을 만들면 같은 배치를 쓴다. */
+  var PAPER_PER_PAGE = 647;
+  // 종이에 적힐 한 문제: "번호 단어 뜻 ○". 번호는 장마다 1부터 (장마다 들어가는 양이 같도록)
+  function paperEntry(r, i) {
+    var w = WORDS[r.wordId];
+    return (i % PAPER_PER_PAGE + 1) + " " + (w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || "")) + (r.result === "correct" ? " ○" : " ✕");
   }
+  function paperBlock(n) {
+    var rs = mine().r.filter(isAttempt);
+    n = rs.length;
+    var pages = n / PAPER_PER_PAGE, full = Math.floor(pages), part = pages - full, inPage = n - full * PAPER_PER_PAGE;
+    // 지금 채우는 장: 그 장에 들어간 실제 문제들 (글자 크기·폭을 실제 A4 비율에 맞춰서, 글 양이 곧 채운 높이)
+    var cur = [];
+    for (var i = full * PAPER_PER_PAGE; i < n; i++) cur.push(paperEntry(rs[i], i));
+    // 꽉 찬 장: 바로 앞 장의 실제 문제들 (없으면 최근 것으로 채움)
+    var prev = [];
+    if (full) for (var k = (full - 1) * PAPER_PER_PAGE; k < full * PAPER_PER_PAGE; k++) prev.push(paperEntry(rs[k], k));
+    // 장 수는 "한 장 = PAPER_PER_PAGE문제"로 센다. 단어 길이에 따라 실제 글 높이가 조금씩 달라지므로
+    // 종이 그림은 그 비율만큼의 높이로 잘라서 보여 준다(글이 모자라면 앞 문제로 이어 채움).
+    var filler = []; for (var q = Math.max(0, n - 2 * PAPER_PER_PAGE); q < n; q++) filler.push(paperEntry(rs[q], q));
+    function sheet(entries, cls, fill) {
+      return '<div class="sheet-a4 ' + cls + '"><div class="ink" style="height:' + (fill * 100).toFixed(1) + '%"><div class="tx">' +
+        esc(entries.concat(filler).join("  ")) + '</div></div></div>';
+    }
+    var thumbs = "";
+    if (full > 3) thumbs += '<div class="sheet-stack">' + sheet(prev, "full", 1) + '<span>' + fmt(full) + '장</span></div>';
+    else for (var f = 0; f < full; f++) thumbs += sheet(prev, "full", 1);
+    // 지금 장: 아주 조금이라도 풀었으면 첫 줄은 보이게(최소 한 줄 높이)
+    thumbs += sheet(cur, "cur", n ? Math.max(part, 0.015) : 0);
+    var big = n === 0 ? "0장" : pages < 0.01 ? fmt(n) + "문제" : pages < 10 ? (Math.floor(pages * 100) / 100).toFixed(2) + "장" : (Math.floor(pages * 10) / 10).toFixed(1) + "장";
+    var where = n === 0 ? "첫 문제를 풀면 첫 장에 첫 글자가 적힙니다" :
+      (full ? fmt(full + 1) + "번째 장 " : "첫 장 ") + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 다음 장까지 " + fmt(PAPER_PER_PAGE - inPage) + "문제";
+    return '<a class="home-paper" href="#/record" aria-label="A4 ' + big + ' · 기록 보기">' +
+      '<p class="eyebrow">PAPER · A4</p>' +
+      '<div class="paper-num">' + big + '</div>' +
+      '<p class="sub ko-line">푼 문제를 A4에 빽빽하게 이어 적으면 (한 장 ≈ ' + PAPER_PER_PAGE + '문제)<br><span class="dim">' + where + '</span></p>' +
+      '<div class="sheets">' + thumbs + '</div></a>';
+  }
+  var TOTAL_WORDS = { ENG: 0, HNJ: 0 }; DATA.forEach(function (s) { TOTAL_WORDS[s.subject] += s.words.length; });
   function setStats(setId) {
     var M = mine();
     var n = 0; M.r.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
@@ -592,11 +622,7 @@
           '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div>' +
           backupNote() +
         '</section>' +
-        '<a class="home-words" href="#/record" aria-label="풀어 본 단어 보기">' +
-          '<p class="eyebrow">WORDS · ' + fmt(L.unique) + ' / ' + fmt(TOTAL_WORDS.ENG + TOTAL_WORDS.HNJ) + '</p>' +
-          '<p class="sub ko-line">풀어 본 단어가 하나씩 밝아집니다</p>' +
-          wordMosaic(L.seen) +
-        '</a>' +
+        paperBlock(L.attempts) +
         '<ul class="menu">' +
           '<li><a href="#/problems"><span class="n">01</span><span class="t">PROBLEMS</span><span class="d">영단어 · 한자</span></a></li>' +
           '<li><a href="#/record"><span class="n">02</span><span class="t">RECORD</span><span class="d">기록 · 백업</span></a></li>' +
