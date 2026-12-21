@@ -602,16 +602,17 @@ a.mode { display: block; }
 @media (max-width: 420px) { .brand { gap: 6px; margin-right: 10px; } .brand-mark { width: 18px; height: 18px; } }
 @media (max-width: 340px) { .brand span { display: none; } .brand-mark { width: 22px; height: 22px; } }   /* 아주 좁은 화면은 로고만 */
 
-/* ── PAPER: A4에 빽빽하게 적은 양 ── */
+/* ── PAPER: 지금 채우는 A4 한 장을 실제 글자 크기로 ── */
 .home-paper { display: block; margin-top: calc(var(--u)*5); padding-top: calc(var(--u)*3); border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
-.paper-num { font-family: var(--font-en); font-size: 40px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
-.sheets { display: flex; gap: 10px; align-items: flex-end; margin-top: calc(var(--u)*1.5); }
-.sheet-a4 { width: 72px; aspect-ratio: 210 / 297; background: #f2f2f2; position: relative; overflow: hidden; flex: none; box-shadow: 0 0 0 1px #2a2a2a; }
-.sheet-a4.cur { width: 104px; }
-/* 실제 A4(여백 10mm, 7pt, 줄간격 1.45)와 같은 비율로 글자를 넣고 0.25배로 줄인다. .ink 높이 = 채운 비율 */
-.sheet-a4 .ink { position: absolute; left: 0; right: 0; top: 0; overflow: hidden; }
-.sheet-a4 .tx { position: absolute; left: 0; top: 0; width: 400%; transform: scale(.25); transform-origin: 0 0; padding: 4.76% 4.76%; box-sizing: border-box; font-size: 5.4px; line-height: 1.45; color: #111; text-align: justify; word-break: keep-all; overflow-wrap: anywhere; }
-.sheet-a4.full .tx { color: #333; }
-.sheet-stack { position: relative; }
-.sheet-stack .sheet-a4 { box-shadow: 0 0 0 1px #2a2a2a, 4px -4px 0 -1px #cfcfcf, 8px -8px 0 -2px #9a9a9a; }
-.sheet-stack span { position: absolute; left: 6px; bottom: 6px; background: #090909; color: #ededed; font-size: 11px; padding: 1px 5px; font-family: var(--font-en); }
+.paper-num { font-family: var(--font-en); font-size: 44px; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
+.a4-live { position: relative; background: #f3f3f3; color: #111; height: 420px; overflow: hidden; margin-top: calc(var(--u)*1.5); padding: 18px 18px 0; }
+@media (max-width: 640px) { .a4-live { margin-left: calc(var(--u)*-2.5); margin-right: calc(var(--u)*-2.5); } }
+@media (max-width: 360px) { .a4-live { margin-left: -16px; margin-right: -16px; } }
+.a4-head { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
+.a4-head span { font-weight: 400; letter-spacing: 0; color: #666; }
+/* 7pt = 실제 A4 출력의 글자 크기 */
+.a4-text { font-size: 7pt; line-height: 1.45; text-align: justify; word-break: keep-all; overflow-wrap: anywhere; }
+.a4-text .newest { background: #111; color: #f3f3f3; padding: 0 3px; font-weight: 600; }
+.a4-text .ph { color: #888; }
+.a4-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; background: linear-gradient(rgba(9,9,9,0), #090909); pointer-events: none; }
+.a4-foot { position: absolute; left: 18px; right: 18px; bottom: 14px; color: #ededed; font-size: 12px; }
