@@ -187,6 +187,65 @@
   }
   window.addEventListener("hashchange", function () { document.documentElement.classList.remove("kb-open"); });
 
+  /* ⓘ 설명: 낯선 용어 옆의 작은 i를 누르면 짧은 설명이 뜬다. 다시 누르거나 바깥을 누르면 닫힌다. */
+  var INFO = {
+    STUDY: ["STUDY", "단어와 뜻을 목록으로 훑어봅니다. 기록에 남지 않으니, 처음 보는 세트를 풀기 전에 미리 볼 때 쓰세요."],
+    RECALL: ["RECALL", "문제를 보고 답을 머릿속으로 먼저 떠올립니다. 그다음 정답을 보고 맞았는지 스스로 고릅니다. 떠올리는 연습이라 복습 상자는 올라가지 않습니다."],
+    TEST: ["TEST", "보기 4개 중에서 고르는 시험입니다. 채점은 다 푼 뒤에 한꺼번에 합니다. TEST에서 맞혀야 복습 상자가 올라가고, 세트가 DONE이 됩니다."],
+    REVIEW: ["REVIEW", "전에 푼 단어 중 다시 볼 때가 된 단어만 모아서 풉니다. 잊어버릴 때쯤 다시 나오도록 간격을 조절해서, 적게 풀어도 오래 기억하게 돕습니다."],
+    BOXES: ["BOXES", "단어마다 상자가 있습니다. TEST에서 맞히면 오른쪽 상자로 옮겨져 1일, 3일, 7일, 14일, 30일 뒤처럼 점점 늦게 나옵니다. 틀리면 왼쪽으로 돌아와 곧 다시 나옵니다."],
+    STATUS: ["NEW · IN PROGRESS · DONE", "NEW는 아직 안 푼 세트, IN PROGRESS는 풀기 시작한 세트입니다. 세트의 모든 단어를 TEST에서 한 번씩 답하면 DONE이 됩니다. 틀려도 되지만, 건너뛴 문제는 세지 않습니다."],
+    DIRECTION: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. 예를 들어 \"영어 → 뜻\"은 영어를 보고 뜻을 맞히고, \"뜻 → 영어\"는 뜻을 보고 영어를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
+    LEVEL: ["LEVEL", "난이도입니다. 영어는 초급부터 고급까지, 한자는 한자능력검정시험 급수(8급부터 6급까지)를 따릅니다."],
+    ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 단어를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
+    SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다."],
+    CORRECT: ["CORRECT", "맞힌 문제 수 / 답한 문제 수입니다. 건너뛴 문제는 빼고 셉니다."],
+    SPEED: ["SPEED", "TEST에서 얼마나 빨리 맞혔는지 보는 점수입니다. 1.5초 안에 맞히면 100점, 10초가 넘으면 0점이고, 그 사이는 빠를수록 높습니다. 틀린 문제는 0점이고, 답한 문제 전체의 평균을 냅니다."],
+    SKIPPED: ["SKIPPED", "답하지 않고 넘긴 문제 수입니다. 건너뛴 문제는 풀이 수에 들어가지 않고, 다시 풀기로 나중에 풀 수 있습니다."],
+    TODAY: ["TODAY", "오늘 답한 문제 수입니다. 자정이 지나면 0부터 다시 셉니다. 아래 막대는 최근 7일 동안 날마다 푼 문제 수입니다."],
+    LIFETIME: ["LIFETIME", "지금까지 답한 문제를 모두 더한 수입니다. 틀린 문제도 노력이라 함께 셉니다. 건너뛴 문제는 세지 않습니다."],
+    PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 한 장에 약 647문제가 들어갑니다."],
+    SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다."]
+  };
+  function info(key) {
+    var x = INFO[key]; if (!x) return "";
+    return '<span class="info" role="button" tabindex="0" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false">i</span>';
+  }
+  var infoPop = null, infoFor = null;
+  function closeInfo() {
+    if (infoPop) { infoPop.remove(); infoPop = null; }
+    if (infoFor) { infoFor.setAttribute("aria-expanded", "false"); infoFor = null; }
+  }
+  function openInfo(el) {
+    var x = INFO[el.dataset.info]; if (!x) return;
+    var same = infoFor === el; closeInfo(); if (same) return;   // 같은 i를 다시 누르면 닫기
+    infoFor = el; el.setAttribute("aria-expanded", "true");
+    infoPop = document.createElement("div");
+    infoPop.className = "info-pop"; infoPop.setAttribute("role", "tooltip");
+    infoPop.innerHTML = '<b>' + esc(x[0]) + '</b><p>' + esc(x[1]) + '</p>';
+    document.body.appendChild(infoPop);
+    var r = el.getBoundingClientRect(), W = Math.min(300, window.innerWidth - 24), H;
+    infoPop.style.width = W + "px";
+    H = infoPop.offsetHeight;
+    var left = Math.max(12, Math.min(r.left + r.width / 2 - W / 2, window.innerWidth - W - 12));
+    var top = r.bottom + 8 + H > window.innerHeight - 8 && r.top - 8 - H > 8 ? r.top - 8 - H : r.bottom + 8;
+    infoPop.style.left = left + "px"; infoPop.style.top = top + "px";
+  }
+  // 캡처 단계에서 처리: i가 버튼·링크 안에 있어도 바깥 버튼(모드 시작, 링크 이동)이 눌리지 않게
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest && e.target.closest(".info");
+    if (el) { e.preventDefault(); e.stopPropagation(); openInfo(el); return; }
+    if (infoPop && !infoPop.contains(e.target)) closeInfo();
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    var el = e.target.closest && e.target.closest(".info");
+    if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); openInfo(el); }
+    else if (e.key === "Escape" && infoPop) { e.stopPropagation(); closeInfo(); }
+  }, true);
+  window.addEventListener("scroll", closeInfo, { passive: true });
+  window.addEventListener("resize", closeInfo);
+  window.addEventListener("hashchange", closeInfo);
+
   /* ── Utils ───────────────────────────────────────────── */
   function $(sel, root) { return (root || document).querySelector(sel); }
   // 조사: 끝 글자에 받침이 있으면 a(을/이), 없으면 b(를/가). 영어 모드 이름은 읽는 소리로 (RECALL 리콜 → 을, TEST 테스트 → 를)
@@ -355,7 +414,7 @@
     var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : paperText(P, P.full);
     var head = "PLUS_ALPHA · RECORD · " + (P.full + 1) + "번째 장" + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
     var foot = n === 0 ? "한 장 ≈ " + PAPER_PER_PAGE + "문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 아래로 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 더";
-    var top = '<p class="eyebrow">PAPER · A4</p><div class="paper-num">' + big + '</div>' +
+    var top = '<p class="eyebrow">PAPER · A4' + info("PAPER") + '</p><div class="paper-num">' + big + '</div>' +
       '<p class="sub ko-line">푼 문제를 실제 글자 크기로 A4에 빽빽하게 적으면 이만큼입니다.</p>';
     var sheet = '<div class="a4-head">' + head + '</div><div class="a4-text">' + body + '</div><div class="a4-fade"></div><div class="a4-foot">' + foot + '</div>';
     if (where === "home") return '<a class="home-paper" href="#/record" id="home-paper" aria-label="A4 ' + big + ' · 펼쳐 보기">' + top + '<div class="a4-live">' + sheet + '</div></a>';
@@ -710,8 +769,8 @@
         '</section>' +
         '<section class="lifetime" aria-label="오늘과 누적 기록">' +
           '<div class="life-two">' +
-            '<div><p class="eyebrow">TODAY</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">+' + fmt(L.byDay[dayKey(new Date())] || 0) + '</div><div class="sub">오늘 푼 문제</div></div>' +
-            '<div><p class="eyebrow">LIFETIME</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">' + fmt(L.attempts) + '</div><div class="sub">누적' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div></div>' +
+            '<div><p class="eyebrow">TODAY' + info("TODAY") + '</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">+' + fmt(L.byDay[dayKey(new Date())] || 0) + '</div><div class="sub">오늘 푼 문제</div></div>' +
+            '<div><p class="eyebrow">LIFETIME' + info("LIFETIME") + '</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">' + fmt(L.attempts) + '</div><div class="sub">누적' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div></div>' +
           '</div>' +
           weekStrip(L.byDay) +
         '</section>' +
@@ -763,7 +822,7 @@
         '<div class="toolbar">' +
           '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
           '<div class="opts filters-opts">' +
-            '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL</span>' +
+            '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL' + info("LEVEL") + '</span>' +
               ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + lvName(code, l)) + '</button>'; }).join("") + '</div>' +
             '<div class="row" role="group" aria-label="진행 상태"><span class="lbl">STATUS</span>' +
               [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
@@ -850,30 +909,30 @@
         '<p class="sub" style="margin-top:8px">' + esc(set.title) + '</p>' +
         '<div class="kv">' +
           '<div><div class="k">WORDS</div><div class="v">' + set.words.length + '</div></div>' +
-          '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(st.attempts) + '</div></div>' +
-          '<div><div class="k">SESSIONS</div><div class="v">' + fmt(st.sessions) + '</div></div>' +
+          '<div><div class="k">ATTEMPTS' + info("ATTEMPTS") + '</div><div class="v">' + fmt(st.attempts) + '</div></div>' +
+          '<div><div class="k">SESSIONS' + info("SESSIONS") + '</div><div class="v">' + fmt(st.sessions) + '</div></div>' +
         '</div>' +
-        '<p class="done-rule"><b>' + STATUS_LABEL[st.status] + '</b> · ' + (st.status === "done" ? '모든 단어를 TEST에서 답했습니다.' :
+        '<p class="done-rule"><b>' + STATUS_LABEL[st.status] + '</b>' + info("STATUS") + ' · ' + (st.status === "done" ? '모든 단어를 TEST에서 답했습니다.' :
           'TEST에서 답한 단어 ' + st.testN + ' / ' + set.words.length + '<br><span class="dim">TEST를 끝까지 풀어 모든 단어에 답하면 DONE입니다. 틀려도 괜찮지만, 건너뛴 문제는 세지 않습니다.</span>') + '</p>' +
         (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + esc(progressOf(act).text) + '</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
         '<div class="opts">' +
-          '<div class="row"><span class="lbl">DIRECTION</span>' + dirs.map(function (d) { return '<button class="chip' + (dirOf(set.subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
+          '<div class="row"><span class="lbl">DIRECTION' + info("DIRECTION") + '</span>' + dirs.map(function (d) { return '<button class="chip' + (dirOf(set.subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
           '<div class="row"><span class="lbl">ORDER</span><button class="chip' + (setOpts.shuffle ? ' on' : '') + '" data-shuf="1">무작위</button><button class="chip' + (!setOpts.shuffle ? ' on' : '') + '" data-shuf="0">순서대로</button></div>' +
         '</div>' +
         '<div class="modes">' +
-          '<button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">' + (isH ? '한자와 훈음을' : '단어와 뜻을') + ' 훑어봅니다.<br>기록에는 남지 않습니다.</div></button>' +
-          '<button class="mode mode-start" data-mode="RECALL"><div class="t">RECALL</div><div class="d">답을 먼저 떠올린 다음,<br>정답을 보고 스스로 채점합니다.</div></button>' +
-          '<button class="mode mode-start" data-mode="TEST"><div class="t">TEST</div><div class="d">보기 4개 중에서 고릅니다.<br>채점은 다 푼 뒤에 한꺼번에 합니다.</div></button>' +
+          '<button class="mode" data-mode="STUDY"><div class="t">STUDY' + info("STUDY") + '</div><div class="d">' + (isH ? '한자와 훈음을' : '단어와 뜻을') + ' 훑어봅니다.<br>기록에는 남지 않습니다.</div></button>' +
+          '<button class="mode mode-start" data-mode="RECALL"><div class="t">RECALL' + info("RECALL") + '</div><div class="d">답을 먼저 떠올린 다음,<br>정답을 보고 스스로 채점합니다.</div></button>' +
+          '<button class="mode mode-start" data-mode="TEST"><div class="t">TEST' + info("TEST") + '</div><div class="d">보기 4개 중에서 고릅니다.<br>채점은 다 푼 뒤에 한꺼번에 합니다.</div></button>' +
           (function () { var n = reviewInfo(set.subject, set.id).due.length;
-            return '<a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
+            return '<a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + info("REVIEW") + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
               (n ? '이 세트에서 지금 복습할 단어 ' + n + '개' : '이 세트는 지금 복습할 단어가 없습니다.') + '</div></a>'; })() +
         '</div>' +
         '<div id="study"></div>' +
         // 휴대폰: 엄지가 닿는 하단 고정 시작 바 (목록의 RECALL·TEST 칸은 휴대폰에서 숨김)
         '<div class="startbar" role="group" aria-label="시작">' +
-          '<button class="sb" data-mode="RECALL"><b>RECALL 시작</b><span>떠올리고 스스로 채점</span></button>' +
-          '<button class="sb solid" data-mode="TEST"><b>TEST 시작</b><span>보기 4개 · 다 풀고 채점</span></button>' +
+          '<button class="sb" data-mode="RECALL"><b>RECALL 시작' + info("RECALL") + '</b><span>떠올리고 스스로 채점</span></button>' +
+          '<button class="sb solid" data-mode="TEST"><b>TEST 시작' + info("TEST") + '</b><span>보기 4개 · 다 풀고 채점</span></button>' +
         '</div>' +
         '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
       '</div>';
@@ -1204,12 +1263,12 @@
         (toTest.length ? '<div class="totest"><p class="sub">RECALL은 연습이라 복습 상자가 올라가지 않습니다.<br>같은 단어를 TEST로 확인하세요.</p>' +
           '<button class="btn solid" id="totest">TEST로 확인 · ' + toTest.length + '개</button></div>' : '') +
         '<div class="stats">' +
-          '<div><div class="k">CORRECT</div><div class="v">' + sum.correct + ' <small>/ ' + sum.attempts + '</small></div></div>' +
-          '<div><div class="k">SPEED</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
+          '<div><div class="k">CORRECT' + info("CORRECT") + '</div><div class="v">' + sum.correct + ' <small>/ ' + sum.attempts + '</small></div></div>' +
+          '<div><div class="k">SPEED' + info("SPEED") + '</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
             (sum.mode !== "TEST" ? '<div class="stat-note">RECALL은 스스로 채점해서 속도 점수가 없습니다.</div>' :
             (sp.avgMs != null ? '<div class="stat-note">정답 평균 ' + (sp.avgMs / 1000).toFixed(1) + '초</div>' : '') +
             '<div class="stat-note nw"><span>정답 1.5초↓ 100</span> · <span>10초↑ 0</span> · <span>오답 0</span></div>') + '</div>' +
-          '<div><div class="k">SKIPPED</div><div class="v">' + sum.skipped + '</div></div>' +
+          '<div><div class="k">SKIPPED' + info("SKIPPED") + '</div><div class="v">' + sum.skipped + '</div></div>' +
         '</div>' +
         '<div class="lifetime-block">' +
           '<p class="eyebrow">LIFETIME RECORD</p>' +
@@ -1287,7 +1346,7 @@
     app.innerHTML =
       '<div class="wrap has-startbar">' +
         '<p class="eyebrow"><a href="#/problems/' + subject.toLowerCase() + '">' + SUBJECT[subject].name + '</a>' + (setId ? ' / <a href="#/set/' + setId + '">' + setId + '</a>' : '') + '</p>' +
-        '<h1 class="h1">REVIEW</h1>' +
+        '<h1 class="h1">REVIEW' + info("REVIEW") + '</h1>' +
         '<div class="rv-hero">' +
           (setId
             ? '<div class="big-num">' + ri.due.length + '</div><div class="sub">이 세트에서 지금 복습할 단어</div>'
@@ -1305,7 +1364,7 @@
         (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + esc(progressOf(act).text) + '</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
         '<section class="rec-sec">' +
-          '<p class="eyebrow">BOXES · 다음 복습까지의 간격</p>' +
+          '<p class="eyebrow">BOXES · 다음 복습까지의 간격' + info("BOXES") + '</p>' +
           '<div class="boxes">' + ri.boxes.map(function (c, i) {
             return '<div class="bx"><div class="bar"><i style="height:' + Math.round(c / maxBox * 100) + '%"></i></div><div class="n">' + c + '</div><div class="l">' + BOX_LABEL[i] + '</div></div>';
           }).join("") + '</div>' +
@@ -1321,15 +1380,15 @@
         (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wordlist rv-words">' +
           ids.map(function (id) { var w = WORDS[id]; return '<button type="button" class="w" data-word="' + esc(id) + '" aria-label="' + esc(w.term) + ' 풀이 이력"><span class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</span><span class="mean">' + esc(w.meaning) + '</span></button>'; }).join("") + '</div></section>'
           : '<div class="empty">' + (ri.seen ? '지금은 복습할 단어가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 단어가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 단어가 쌓입니다.') + '</div>') +
-        '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION</span>' +
+        '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION' + info("DIRECTION") + '</span>' +
           [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]].map(function (d) { return '<button class="chip' + (dirOf(subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div></div>' +
         '<div class="modes rv-modes">' +
-          '<button class="mode mode-start" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><div class="t">RECALL</div><div class="d">떠올리고 스스로 채점</div></button>' +
-          '<button class="mode mode-start" data-rmode="TEST"' + (n ? '' : ' disabled') + '><div class="t">TEST</div><div class="d">보기 4개 · 다 풀고 채점</div></button>' +
+          '<button class="mode mode-start" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><div class="t">RECALL' + info("RECALL") + '</div><div class="d">떠올리고 스스로 채점</div></button>' +
+          '<button class="mode mode-start" data-rmode="TEST"' + (n ? '' : ' disabled') + '><div class="t">TEST' + info("TEST") + '</div><div class="d">보기 4개 · 다 풀고 채점</div></button>' +
         '</div>' +
         '<div class="startbar" role="group" aria-label="복습 시작">' +
-          '<button class="sb" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><b>RECALL ' + (more ? '더 하기' : '복습') + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
-          '<button class="sb solid" data-rmode="TEST"' + (n ? '' : ' disabled') + '><b>TEST ' + (more ? '더 하기' : '복습') + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
+          '<button class="sb" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><b>RECALL ' + (more ? '더 하기' : '복습') + info("RECALL") + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
+          '<button class="sb solid" data-rmode="TEST"' + (n ? '' : ' disabled') + '><b>TEST ' + (more ? '더 하기' : '복습') + info("TEST") + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
         '</div>' +
       '</div>';
 
@@ -1658,7 +1717,7 @@
       '</div>' +
       '<p style="margin:0">' + esc(m.full_name || m.name || "") + '</p>' +
       '<p class="sub" style="margin:4px 0 0">' + esc(u.email || "이메일 없음") + '</p>' +
-      '<section class="rec-sec"><p class="eyebrow">SYNC · 기록 동기화</p><div id="sync-box"></div></section>' +
+      '<section class="rec-sec"><p class="eyebrow">SYNC · 기록 동기화' + info("SYNC") + '</p><div id="sync-box"></div></section>' +
       '<section class="rec-sec"><div class="btn-row"><button class="btn" id="logout">로그아웃</button></div>' +
         '<p class="sub" style="margin:12px 0 0">로그아웃하면 이 기기에서는 이 계정의 기록이 지워집니다. 기록은 서버에 있어서 다시 로그인하면 돌아옵니다.</p></section>' +
       '<section class="rec-sec"><p class="eyebrow">회원 탈퇴</p><p class="sub" style="margin:0 0 12px">계정과 서버에 저장된 학습 기록을 모두 지웁니다. 되돌릴 수 없습니다.</p>' +
@@ -1956,7 +2015,7 @@
           '</div>' +
         '</div>' +
         '<section class="rec-sec">' +
-          '<p class="eyebrow">SETS</p>' + setMap("ENG") + setMap("HNJ") +
+          '<p class="eyebrow">SETS' + info("STATUS") + '</p>' + setMap("ENG") + setMap("HNJ") +
           '<div class="legend"><span><i class="tile-l new"></i>NEW</span><span><i class="tile-l prog"></i>IN PROGRESS</span><span><i class="tile-l done"></i>DONE</span></div>' +
         '</section>' +
         paperBlock("record") +
