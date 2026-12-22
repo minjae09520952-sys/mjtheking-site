@@ -209,7 +209,7 @@
   };
   function info(key) {
     var x = INFO[key]; if (!x) return "";
-    return '<span class="info" role="button" tabindex="0" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false">i</span>';
+    return '<span class="info" role="button" tabindex="0" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false"></span>';
   }
   var infoPop = null, infoFor = null;
   function closeInfo() {

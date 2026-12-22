@@ -651,3 +651,4 @@ a.mode { display: block; }
 @keyframes infoIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .info-pop { animation: none; } }
 .sb .info { color: inherit; opacity: .55; }
+.info::before { content: "i"; }
