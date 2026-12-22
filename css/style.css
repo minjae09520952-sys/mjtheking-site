@@ -289,14 +289,20 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 /* 키보드가 열렸을 때: 헤더·하단 버튼을 접고, 보이는 영역 안에 문제→입력→정답 확인을 모은다 */
 html.kb-open .top { display: none; }
 html.kb-open .play { min-height: 0; height: var(--vvh, 100dvh); padding-top: calc(var(--u)*1.5); overflow: hidden; }
-html.kb-open .play-foot { padding-top: 6px; padding-bottom: 6px; }
-html.kb-open .play-foot .btn { min-height: 40px; font-size: 13px; }
-html.kb-open .stage { justify-content: flex-start; padding: calc(var(--u)*2) 0 0; }
+/* 키보드가 떠 있으면 보이는 높이가 300px 안팎까지 줄어든다(브라우저 주소창·키보드 추천줄).
+   아래 버튼줄이 입력칸을 덮지 않도록 키보드가 떠 있는 동안만 숨긴다 — 완료(Enter)가 정답 확인, 키보드를 내리면 다시 보인다. */
+html.kb-open .play-foot { display: none; }
+html.kb-open .stage { min-height: 0; overflow-y: auto; }
+.kb-only { display: none; }
+html.kb-open #act .kb-only { display: inline-flex; order: -1; flex: 0 0 auto; padding-left: 14px; padding-right: 14px; }
+html.kb-open .stage { justify-content: flex-start; padding: var(--u) 0 var(--u); }
 html.kb-open .prompt { font-size: clamp(28px, 8vw, 40px); }
 html.kb-open .prompt.hanja { font-size: clamp(52px, 15vw, 72px); }
-html.kb-open .ask { margin-top: var(--u); }
-html.kb-open .input-wrap { margin-top: calc(var(--u)*2.5); }
-html.kb-open #act { margin-top: calc(var(--u)*2) !important; padding-top: 0; }
+html.kb-open .ask, html.kb-open .play .segs { display: none; }   /* 입력칸 안내문(placeholder)이 대신 알려 준다 */
+html.kb-open .input-wrap { margin-top: calc(var(--u)*1.5); }
+html.kb-open #act { margin-top: calc(var(--u)*1.5) !important; padding-top: 0; }
+html.kb-open #act .btn { min-height: 44px; }
+html.kb-open .play-head { margin-bottom: 0; }
 
 .stage > * { max-width: 100%; }
 .prompt { overflow-wrap: anywhere; }

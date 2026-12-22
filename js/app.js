@@ -1017,11 +1017,11 @@
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + esc(p.ask) + '</div>' +
         '<div class="input-wrap" id="iw"' + (typing ? '' : ' hidden') + '>' +
-          '<input class="answer-input" id="ans" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? '답 입력' : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
+          '<input class="answer-input" id="ans" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="' + (TOUCH ? esc(String(p.ask).replace("떠올리세요", "입력")) : '입력은 선택 — 떠올리기만 해도 됩니다') + '" aria-label="답 입력">' +
           (TOUCH ? '<button class="input-off" id="typeoff" aria-label="입력 끄기">입력 끄기</button>' : '') +
         '</div>' +
         (TOUCH ? '<button class="linklike" id="typeit"' + (typing ? ' hidden' : '') + '>직접 입력하기</button>' : '') +
-        '<div class="btn-row" style="margin-top:24px" id="act"><button class="btn solid" id="reveal">정답 확인 <span class="key">Enter</span></button></div>';
+        '<div class="btn-row" style="margin-top:24px" id="act"><button class="btn solid" id="reveal">정답 확인 <span class="key">Enter</span></button><button class="btn kb-only" id="skip2">건너뛰기</button></div>';
       var input = $("#ans");
       var setTyping = function (on) {
         state.prefs.recallTyping = on; save("prefs", state.prefs);
@@ -1033,7 +1033,8 @@
         $("#typeoff").onclick = function () { setTyping(false); };
         bindKeyboardView(input);
         // 키보드가 열린 채로 누를 때 입력창 포커스가 먼저 풀려 화면이 바뀌고 탭이 빗나가지 않도록
-        ["#typeoff", "#reveal", "#skip", "#quit"].forEach(function (sel) {
+        $("#skip2").onclick = function () { $("#skip").click(); };   // 키보드가 떠서 아래 버튼줄이 숨었을 때 쓰는 건너뛰기
+        ["#typeoff", "#reveal", "#skip", "#skip2", "#quit"].forEach(function (sel) {
           var el = $(sel);
           el.addEventListener("pointerdown", function (e) { if (document.activeElement === input) e.preventDefault(); });
           el.addEventListener("mousedown", function (e) { if (document.activeElement === input) e.preventDefault(); });
