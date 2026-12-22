@@ -155,18 +155,10 @@
     save("active2", state.activeAll);
     requestPersist();
   }
-  state.backup = load("backup", null);   // { at, count } — 마지막 내보내기 시점
   var persistAsked = false;
   function requestPersist() {             // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
     if (persistAsked || !state.records.length) return; persistAsked = true;
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
-  }
-  var BACKUP_NUDGE = 50;                  // 백업 이후 이만큼 쌓이면 알림
-  function sinceBackup() { return lifetime().attempts - (state.backup ? state.backup.count : 0); }
-  function backupNote() {
-    var n = sinceBackup();
-    if (n < BACKUP_NUDGE && !(n > 0 && !state.backup && n >= 20)) return "";
-    return '<a class="backup-note" href="#/record">' + (state.backup ? '마지막 백업 이후 +' + fmt(n) + '개' : '아직 백업하지 않은 기록 ' + fmt(n) + '개') + ' · 백업하기</a>';
   }
 
   /* ── Device ──────────────────────────────────────────── */
@@ -338,25 +330,70 @@
     var w = WORDS[r.wordId];
     return (i % PAPER_PER_PAGE + 1) + " " + (w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || "")) + (r.result === "correct" ? " ○" : " ✕");
   }
-  /* 홈 PAPER: 지금 채우고 있는 A4 한 장을, 실제로 뽑았을 때와 같은 글자 크기로 크게 보여 준다.
-   * 가장 최근에 푼 문제는 검은 띠로 강조. 아래로 갈수록 어둡게 사라지며 남은 양을 알려 준다. */
-  function paperBlock() {
-    var rs = mine().r.filter(isAttempt), n = rs.length;
-    var pages = n / PAPER_PER_PAGE, full = Math.floor(pages), part = pages - full, inPage = n - full * PAPER_PER_PAGE;
-    var cur = [];
-    for (var i = full * PAPER_PER_PAGE; i < n; i++) cur.push(esc(paperEntry(rs[i], i)));
-    var newest = cur.pop();
+  /* PAPER: 푼 문제를 A4에 7pt로 빽빽하게 이어 적은 종이.
+   * 홈: 지금 채우는 장을 실제 글자 크기로 크게 보여 주고, 누르면 RECORD에서 펼쳐진 채로 열린다.
+   * RECORD: 종이를 누르면 지금 장이 끝까지 펼쳐지고, 그 아래로 앞 장들이 최신 → 1번째 순으로 이어진다. */
+  var paperOpen = false;
+  function paperData() {
+    var rs = mine().r.filter(isAttempt), n = rs.length, full = Math.floor(n / PAPER_PER_PAGE);
+    return { rs: rs, n: n, full: full, pages: n / PAPER_PER_PAGE, inPage: n - full * PAPER_PER_PAGE };
+  }
+  function paperText(P, p) {   // p번째(0부터) 장의 글. 가장 최근 문제는 검은 띠
+    var out = [], end = Math.min(P.n, (p + 1) * PAPER_PER_PAGE);
+    for (var i = p * PAPER_PER_PAGE; i < end; i++) out.push(i === P.n - 1 ? '<b class="newest">' + esc(paperEntry(P.rs[i], i)) + '</b>' : esc(paperEntry(P.rs[i], i)));
+    return out.join("  ");
+  }
+  function paperBlock(where) {
+    var P = paperData(), n = P.n, pages = P.pages, part = pages - P.full;
     var big = n === 0 ? "0장" : pages < 0.01 ? fmt(n) + "문제" : pages < 10 ? (Math.floor(pages * 100) / 100).toFixed(2) + "장" : (Math.floor(pages * 10) / 10).toFixed(1) + "장";
-    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>'
-      : cur.join("  ") + (cur.length ? "  " : "") + '<b class="newest">' + newest + '</b>' + (inPage === 0 ? "" : "");
-    var head = "PLUS_ALPHA · RECORD · " + (full + 1) + "번째 장" + (full ? '<span>앞 ' + fmt(full) + '장 다 채움</span>' : "");
-    var foot = n === 0 ? "한 장 ≈ " + PAPER_PER_PAGE + "문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 아래로 " + fmt(PAPER_PER_PAGE - inPage) + "문제 더";
-    return '<a class="home-paper" href="#/record" aria-label="A4 ' + big + ' · 기록 보기">' +
-      '<p class="eyebrow">PAPER · A4</p>' +
-      '<div class="paper-num">' + big + '</div>' +
-      '<p class="sub ko-line">푼 문제를 A4에 빽빽하게 이어 적으면 · 실제 글자 크기 그대로</p>' +
-      '<div class="a4-live"><div class="a4-head">' + head + '</div><div class="a4-text">' + body + '</div>' +
-      '<div class="a4-fade"></div><div class="a4-foot">' + foot + '</div></div></a>';
+    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : paperText(P, P.full);
+    var head = "PLUS_ALPHA · RECORD · " + (P.full + 1) + "번째 장" + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
+    var foot = n === 0 ? "한 장 ≈ " + PAPER_PER_PAGE + "문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 아래로 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 더";
+    var top = '<p class="eyebrow">PAPER · A4</p><div class="paper-num">' + big + '</div>' +
+      '<p class="sub ko-line">푼 문제를 A4에 빽빽하게 이어 적으면 · 실제 글자 크기 그대로</p>';
+    var sheet = '<div class="a4-head">' + head + '</div><div class="a4-text">' + body + '</div><div class="a4-fade"></div><div class="a4-foot">' + foot + '</div>';
+    if (where === "home") return '<a class="home-paper" href="#/record" id="home-paper" aria-label="A4 ' + big + ' · 펼쳐 보기">' + top + '<div class="a4-live">' + sheet + '</div></a>';
+    var can = n > 0;
+    return '<section class="rec-paper" id="paper">' + top +
+      '<div class="a4-live' + (can ? ' a4-tap' : '') + '" id="a4-cur"' + (can ? ' role="button" tabindex="0" aria-expanded="false" aria-label="A4 펼치기"' : '') + '>' + sheet +
+        (can ? '<div class="a4-hint">눌러서 펼치기' + (P.full ? ' · 앞 ' + fmt(P.full) + '장까지' : '') + '</div>' : '') + '</div>' +
+      '<div id="a4-more"></div>' + (can ? '<button type="button" class="a4-fab" data-fold hidden>접기</button>' : '') + '</section>';
+  }
+  /* RECORD에서 종이를 펼치고 접는다. 앞 장은 스크롤이 가까워질 때 한 장씩 붙인다. */
+  function bindPaper() {
+    var cur = $("#a4-cur"), more = $("#a4-more"), io = null;
+    if (!cur || !cur.classList.contains("a4-tap")) return;
+    var P = paperData(), next = P.full - 1;
+    function sheetHtml(p) {
+      return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · ' + (p + 1) + '번째 장<span>' + fmt(PAPER_PER_PAGE) + '문제 · 다 채움</span></div>' +
+        '<div class="a4-text">' + paperText(P, p) + '</div><div class="a4-foot">' + (p + 1) + '번째 장 끝</div></div>';
+    }
+    function endHtml() { return '<div class="a4-end"><span class="sub">' + (P.full ? '1번째 장까지 다 펼쳤습니다 · ' : '') + '총 ' + fmt(P.n) + '문제</span><button type="button" class="btn" data-fold>접기</button></div>'; }
+    function addOne() {
+      var sen = more.querySelector(".a4-sentinel"); if (sen) sen.remove();
+      if (next < 0) { more.insertAdjacentHTML("beforeend", endHtml()); if (io) io.disconnect(); return; }
+      more.insertAdjacentHTML("beforeend", sheetHtml(next--) + '<div class="a4-sentinel"></div>');
+      if (io) io.observe(more.querySelector(".a4-sentinel"));
+    }
+    function open(scroll) {
+      paperOpen = true; $(".a4-fab").hidden = false; cur.classList.add("open"); cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-label", "A4 펼침");
+      more.innerHTML = ""; next = P.full - 1;
+      if ("IntersectionObserver" in window) {
+        io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) addOne(); }); }, { rootMargin: "1200px 0px" });
+        more.innerHTML = '<div class="a4-sentinel"></div>'; io.observe(more.querySelector(".a4-sentinel"));
+      } else { while (!more.querySelector(".a4-end")) addOne(); }
+      if (scroll) setTimeout(function () { var sec = $("#paper"); if (sec) sec.scrollIntoView({ block: "start" }); }, 0);   // route()의 맨 위 이동 다음에
+    }
+    function fold() {
+      paperOpen = false; $(".a4-fab").hidden = true; if (io) { io.disconnect(); io = null; }
+      cur.classList.remove("open"); cur.setAttribute("aria-expanded", "false"); cur.setAttribute("aria-label", "A4 펼치기");
+      more.innerHTML = "";
+      var sec = $("#paper"); if (sec.getBoundingClientRect().top < 0) sec.scrollIntoView({ block: "start" });
+    }
+    cur.onclick = function () { if (!paperOpen) open(false); };
+    cur.onkeydown = function (e) { if ((e.key === "Enter" || e.key === " ") && !paperOpen) { e.preventDefault(); open(false); } };
+    $("#paper").onclick = function (e) { if (e.target.closest("[data-fold]")) fold(); };
+    if (paperOpen) open(paperOpen === "scroll");
   }
   var TOTAL_WORDS = { ENG: 0, HNJ: 0 }; DATA.forEach(function (s) { TOTAL_WORDS[s.subject] += s.words.length; });
   function setStats(setId) {
@@ -551,6 +588,7 @@
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
     var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
+    if (h[0] !== "record") paperOpen = false;
     if (h[0] !== "play") { dropEmptySession(state.ui.play); state.ui.play = null; setKeys(null); }
     switch (h[0]) {
       case "problems": h[1] ? viewSetList(h[1].toUpperCase()) : viewSubjects(); break;
@@ -609,15 +647,15 @@
           '<p class="eyebrow">LIFETIME RECORD</p>' +
           '<div class="big-num">' + fmt(L.attempts) + '</div>' +
           '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div>' +
-          backupNote() +
         '</section>' +
-        paperBlock() +
+        paperBlock("home") +
         '<ul class="menu">' +
           '<li><a href="#/problems"><span class="n">01</span><span class="t">PROBLEMS</span><span class="d">영단어 · 한자</span></a></li>' +
-          '<li><a href="#/record"><span class="n">02</span><span class="t">RECORD</span><span class="d">기록 · 백업</span></a></li>' +
+          '<li><a href="#/record"><span class="n">02</span><span class="t">RECORD</span><span class="d">기록 · A4</span></a></li>' +
           '<li><a href="' + (authUser ? '#/account' : '#/login') + '"><span class="n">03</span><span class="t">' + (authUser ? 'ACCOUNT' : 'LOGIN / REGISTER') + '</span><span class="d">' + (authUser ? '계정 · 동기화' : '기록 동기화 · 선택') + '</span></a></li>' +
         '</ul>' +
       '</div>';
+    $("#home-paper").onclick = function () { paperOpen = "scroll"; };
   }
 
   /* ── PROBLEMS: subject ───────────────────────────────── */
@@ -1108,7 +1146,6 @@
           (rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : rv.setId ? 'REVIEW로 돌아가기' : '오늘 복습 끝 · 돌아가기') + '</a>'
               : '<a class="btn" href="#/set/' + esc(sum.setId) + '">세트로 돌아가기</a>') +
           '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
-        backupNote() +
         '<p class="closing">EFFORT VISIBLE.</p>' +
       '</div>';
     drawGrid($("#grid"), before, sum.attempts);
@@ -1778,9 +1815,6 @@
   var PER_PAGE = 60;          // VOLUME 환산: A4 한 장에 문제 60개 (문제·정답·판정 한 줄씩, 2단). 임시 기준
   var SHEET_MM = 0.1;         // A4 80g 한 장 두께 약 0.1mm
   function dayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
-  var WD = ["일", "월", "화", "수", "목", "금", "토"];
-  function dayLabel(k) { var p = k.split("-"), d = new Date(+p[0], +p[1] - 1, +p[2]); return (+p[1]) + "월 " + (+p[2]) + "일 (" + WD[d.getDay()] + ")"; }
-  function heatLevel(n) { return n === 0 ? 0 : n < 10 ? 1 : n < 30 ? 2 : n < 60 ? 3 : 4; }
 
   function openSheet(html) {
     var prev = document.activeElement, wrap = document.createElement("div");
@@ -1797,38 +1831,12 @@
   }
 
   function viewRecord() {
-    var L = lifetime();
-    var seen = {}, order = [], byDay = {}, perWord = {}, subj = { ENG: 0, HNJ: 0 }, M = mine();
-    M.r.forEach(function (r) {
+    var L = lifetime(), subj = { ENG: 0, HNJ: 0 }, todayK = dayKey(new Date()), today = 0;
+    mine().r.forEach(function (r) {
       if (!isAttempt(r)) return;
-      if (!seen[r.wordId]) { seen[r.wordId] = 0; order.push(r.wordId); }
-      seen[r.wordId]++;
-      var k = dayKey(new Date(r.at)); byDay[k] = (byDay[k] || 0) + 1;
-      (perWord[r.wordId] = perWord[r.wordId] || []).push(r);
+      if (dayKey(new Date(r.at)) === todayK) today++;
       subj[r.setId.slice(0, 3)] = (subj[r.setId.slice(0, 3)] || 0) + 1;
     });
-    function termOf(id) {
-      if (WORDS[id]) return WORDS[id].term;
-      var r = M.r.filter(function (x) { return x.wordId === id; })[0]; // 데이터에서 사라진 단어도 스냅샷으로 복원
-      return r ? (r.dir === "F" ? r.prompt : r.answer) : id;
-    }
-
-    // 오늘 · 공부한 날(총) · 하루 최다 — 오늘을 빼면 모두 줄지 않는 숫자
-    var now = new Date(), todayK = dayKey(now);
-    var today = byDay[todayK] || 0;
-
-    // 종이 환산(PAPER)은 실물 기록 규격을 정한 뒤 다시 넣는다 (PER_PAGE, SHEET_MM 보관)
-
-    // 히트맵: 최근 26주, 일요일 시작 열
-    var WEEKS = 26, end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    var start = new Date(end); start.setDate(end.getDate() - end.getDay() - (WEEKS - 1) * 7);
-    var cells = [], activeDays = 0;
-    for (var c = 0; c < WEEKS * 7; c++) {
-      var dd = new Date(start); dd.setDate(start.getDate() + c);
-      var key = dayKey(dd), n = byDay[key] || 0, future = dd > end;
-      if (n) activeDays++;
-      cells.push('<button class="hm l' + (future ? 'x' : heatLevel(n)) + (key === todayK ? ' today' : '') + '"' + (future ? ' disabled tabindex="-1" aria-hidden="true"' : ' data-day="' + key + '" data-n="' + n + '" aria-label="' + dayLabel(key) + ' ' + n + '문제"') + '></button>');
-    }
 
     // 세트 지도
     function setMap(code) {
@@ -1853,84 +1861,13 @@
             '<div><div class="k">BEST_DAY</div><div class="v">' + fmt(L.best) + '</div><div class="ko">하루 최다 풀이</div></div>' +
           '</div>' +
         '</div>' +
-
-        '<section class="rec-sec">' +
-          '<p class="eyebrow">DAYS · 최근 26주 · 기록한 날 ' + activeDays + '일</p>' +
-          '<div class="heat" role="group" aria-label="날짜별 풀이 수">' + cells.join("") + '</div>' +
-          '<div class="heat-foot"><span id="hm-info" class="sub">' + dayLabel(todayK) + ' · ' + fmt(today) + '문제</span>' +
-            '<span class="heat-legend" aria-hidden="true"><i class="hm l0"></i><i class="hm l1"></i><i class="hm l2"></i><i class="hm l3"></i><i class="hm l4"></i></span></div>' +
-        '</section>' +
-
         '<section class="rec-sec">' +
           '<p class="eyebrow">SETS</p>' + setMap("ENG") + setMap("HNJ") +
           '<div class="legend"><span><i class="tile-l new"></i>NEW</span><span><i class="tile-l prog"></i>IN PROGRESS</span><span><i class="tile-l done"></i>DONE</span></div>' +
         '</section>' +
-
-        '<section class="rec-sec">' +
-          '<p class="eyebrow">EFFORT</p><p class="sub ko-line">쌓이기만 하고 줄지 않는 기록</p>' +
-          '<div class="record-stats">' +
-            '<div><div class="k">ATTEMPTS</div><div class="v">' + fmt(L.attempts) + '</div><div class="note">누적 문제 풀이 (건너뛰기 제외)</div></div>' +
-            '<div><div class="k">UNIQUE_WORDS</div><div class="v">' + fmt(L.unique) + '</div><div class="note">한 번 이상 풀어 본 서로 다른 단어·한자</div></div>' +
-            '<div><div class="k">SESSIONS</div><div class="v">' + fmt(M.s.length) + '</div><div class="note">끝까지 마친 세션</div></div>' +
-            '<div><div class="k">SKIPPED</div><div class="v">' + fmt(L.skipped) + '</div><div class="note">건너뛴 문제. 풀이 수에는 넣지 않습니다.</div></div>' +
-          '</div>' +
-        '</section>' +
-
-        '<section class="rec-sec">' +
-          '<p class="eyebrow">LEVEL</p><p class="sub ko-line">지금 실력 상태 · 틀리면 내려갈 수 있습니다</p>' +
-          (function () {
-            var dn = 0; DATA.forEach(function (x) { if (setStats(x.id).status === "done") dn++; });
-            var b = [0, 0, 0, 0, 0, 0];
-            ["ENG", "HNJ"].forEach(function (c) { var ri = reviewInfo(c); ri.boxes.forEach(function (v, k) { b[k] += v; }); });
-            var longT = b[3] + b[4] + b[5];
-            return '<div class="record-stats">' +
-              '<div><div class="k">DONE_SETS</div><div class="v">' + fmt(dn) + '<small> / ' + DATA.length + '</small></div><div class="note">TEST에서 모든 단어에 답한 세트</div></div>' +
-              '<div><div class="k">LONG_TERM</div><div class="v">' + fmt(longT) + '</div><div class="note">복습 간격이 7일 이상인 단어. 틀리면 줄어듭니다.</div></div>' +
-            '</div>';
-          })() +
-        '</section>' +
-
-        '<section class="rec-sec">' +
-          '<p class="eyebrow">WORDS · ' + fmt(order.length) + ' / ' + fmt(TOTAL_WORDS.ENG + TOTAL_WORDS.HNJ) + '</p>' +
-          '<p class="sub ko-line">전체 단어 중 풀어 본 단어가 밝아집니다 · 눌러서 이력 보기</p>' +
-          '<div class="w-legend"><span><i class="lg un"></i>아직</span><span><i class="lg seen"></i>풀어 봄</span><span><i class="lg many"></i>5번 이상</span></div>' +
-          ["ENG", "HNJ"].map(function (code) {
-            var n = 0, h = code === "HNJ", inData = Object.create(null), html = "";
-            DISPLAY.forEach(function (st) { if (st.subject !== code) return; st.words.forEach(function (w) {
-              inData[w.id] = 1;
-              if (seen[w.id]) { n++; html += '<button class="w-item ' + (h ? "hanja" : "en") + (seen[w.id] >= 5 ? " many" : "") + '" data-word="' + esc(w.id) + '">' + esc(w.term) + '</button>'; }
-              else html += '<span class="w-item un ' + (h ? "hanja" : "en") + '" aria-hidden="true">' + esc(w.term) + '</span>';
-            }); });
-            // 데이터에서 빠진 단어도 기록은 남아 있으므로 끝에 붙인다
-            order.forEach(function (id) { if (!inData[id] && id.slice(0, 3) === code) html += '<button class="w-item ' + (h ? "hanja" : "en") + ' gone" data-word="' + esc(id) + '">' + esc(termOf(id)) + '</button>'; });
-            return '<div class="wall-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">' + fmt(n) + ' / ' + fmt(TOTAL_WORDS[code]) + '</span></div><div class="wall">' + html + '</div>';
-          }).join("") +
-        '</section>' +
-
-        '<section class="rec-sec">' +
-          '<p class="eyebrow">BACKUP</p>' +
-          '<div class="backup">' +
-            '<p class="sub" style="margin:0">기록은 이 브라우저에만 저장됩니다.<br>브라우저 데이터를 지우면 사라지므로 주기적으로 내보내 두세요.</p>' +
-            '<p class="sub" style="margin:0">' + (state.backup ? '마지막 백업: ' + new Date(state.backup.at).toLocaleString("ko-KR") + ' · 이후 +' + fmt(sinceBackup()) + '개' : '아직 백업한 적이 없습니다.') + '</p>' +
-            '<div class="btn-row"><button class="btn solid" id="export">기록 내보내기 (JSON)</button><label class="btn" for="import">기록 가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div>' +
-          '</div>' +
-        '</section>' +
+        paperBlock("record") +
       '</div>';
-
-    // 히트맵: 칸을 누르면 그날 기록
-    var info = $("#hm-info");
-    app.querySelectorAll(".heat [data-day]").forEach(function (b) {
-      b.onclick = function () {
-        app.querySelectorAll(".heat .sel").forEach(function (x) { x.classList.remove("sel"); });
-        b.classList.add("sel");
-        info.textContent = dayLabel(b.dataset.day) + " · " + fmt(+b.dataset.n) + "문제";
-      };
-    });
-    // 단어 이력
-    app.querySelectorAll("[data-word]").forEach(function (b) { b.onclick = function () { openWordSheet(b.dataset.word); }; });
-
-    $("#export").onclick = exportData;
-    $("#import").onchange = function (e) { var f = e.target.files[0]; if (f) importData(f); };
+    bindPaper();
   }
 
   /* 단어 하나의 풀이 이력 (기록 화면·복습 화면에서 단어를 누르면) */
@@ -1961,41 +1898,6 @@
       '<div class="legend" style="margin-top:8px"><span><i style="background:#fff"></i>정답</span><span><i style="background:transparent;border:1px solid #8a8a8a"></i>오답</span></div>' +
       (last ? '<p class="sub" style="margin:12px 0 0">마지막 풀이: ' + new Date(last.at).toLocaleString("ko-KR") + '</p>' : '')
     );
-  }
-
-  function exportData() {
-    var payload = { app: "PLUS_ALPHA", schema: 1, exportedAt: new Date().toISOString(), records: mine().r, sessions: mine().s, active: state.active };
-    var blob = new Blob([JSON.stringify(payload, null, 1)], { type: "application/json" });
-    var a = document.createElement("a"), d = new Date();
-    a.href = URL.createObjectURL(blob);
-    a.download = "PLUS_ALPHA_backup_" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + ".json";
-    document.body.appendChild(a); a.click(); a.remove();
-    state.backup = { at: new Date().toISOString(), count: lifetime().attempts }; save("backup", state.backup);
-    if (/^#\/record/.test(location.hash)) viewRecord();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-  }
-  var IMPORT_MAX_BYTES = 50 * 1024 * 1024;
-  function importData(file) {
-    if (!file || file.size > IMPORT_MAX_BYTES) { toast("파일이 너무 큽니다.\n50MB 이하의 PLUS_ALPHA 백업만 가져올 수 있습니다."); return; }
-    var rd = new FileReader();
-    rd.onload = function () {
-      try {
-        var d = JSON.parse(rd.result);
-        if (!d || d.app !== "PLUS_ALPHA" || !Array.isArray(d.records)) throw 0;
-        var have = Object.create(null); state.records.forEach(function (r) { have[r.id] = 1; });
-        var own = authUser ? authUser.id : null;   // 가져온 기록은 지금 화면의 주인 것으로
-        var inR = cleanAll(d.records, cleanRecord), inS = cleanAll(d.sessions, cleanSession);
-        var bad = d.records.length - inR.length;
-        var addR = inR.filter(function (r) { if (have[r.id]) return false; have[r.id] = 1; return true; }).map(function (r) { delete r._s; if (own) r.uid = own; else delete r.uid; return r; });
-        var haveS = Object.create(null); state.sessions.forEach(function (s) { haveS[s.id] = 1; });
-        var addS = inS.filter(function (x) { if (haveS[x.id]) return false; haveS[x.id] = 1; return true; }).map(function (x) { delete x._s; if (own) x.uid = own; else delete x.uid; return x; });
-        state.records = state.records.concat(addR).sort(byAt);
-        state.sessions = state.sessions.concat(addS);
-        addR.forEach(function (x) { markDirty("records", x); }); addS.forEach(function (x) { markDirty("sessions", x); });
-        persist(); toast("기록 " + addR.length + "개를 합쳤습니다.\n" + (bad ? "중복과 형식이 맞지 않는 " + bad + "개는 제외했습니다." : "중복은 제외했습니다.")); viewRecord();
-      } catch (e) { toast("PLUS_ALPHA 백업 파일이 아닙니다."); }
-    };
-    rd.readAsText(file);
   }
 
   app.innerHTML = '<div class="wrap"><p class="sub">불러오는 중…</p></div>';
