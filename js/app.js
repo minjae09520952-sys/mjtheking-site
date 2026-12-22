@@ -681,6 +681,18 @@
   }
 
   /* ── HOME ────────────────────────────────────────────── */
+  /* 최근 7일 하루하루 푼 문제 수. 누적이 커지면 하루 차이가 안 보이므로 날마다 따로 보여 준다. */
+  function weekStrip(byDay) {
+    var WDS = ["일", "월", "화", "수", "목", "금", "토"], days = [], max = 1, now = new Date();
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i), n = byDay[dayKey(d)] || 0;
+      days.push({ n: n, l: i === 0 ? "오늘" : WDS[d.getDay()] }); if (n > max) max = n;
+    }
+    return '<div class="week" aria-label="최근 7일">' + days.map(function (x, i) {
+      return '<div class="wk' + (i === 6 ? ' today' : '') + (x.n ? '' : ' zero') + '"><span class="wk-n">' + (x.n ? fmt(x.n) : "·") + '</span>' +
+        '<span class="wk-bar"><i style="height:' + (x.n ? Math.max(6, Math.round(x.n / max * 100)) : 0) + '%"></i></span><span class="wk-l">' + x.l + '</span></div>';
+    }).join("") + '</div>';
+  }
   function viewHome() {
     var L = lifetime();
     app.innerHTML =
@@ -690,10 +702,12 @@
           '<h1 class="h1">EFFORT VISIBLE.</h1>' +
           '<p class="slogan">노력을 보이게.</p>' +
         '</section>' +
-        '<section class="lifetime" aria-label="누적 기록">' +
-          '<p class="eyebrow">LIFETIME RECORD</p>' +
-          '<div class="big-num">' + fmt(L.attempts) + '</div>' +
-          '<div class="sub">누적 문제 풀이' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div>' +
+        '<section class="lifetime" aria-label="오늘과 누적 기록">' +
+          '<div class="life-two">' +
+            '<div><p class="eyebrow">TODAY</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">+' + fmt(L.byDay[dayKey(new Date())] || 0) + '</div><div class="sub">오늘 푼 문제</div></div>' +
+            '<div><p class="eyebrow">LIFETIME</p><div class="big-num' + (L.attempts >= 1e5 || (L.byDay[dayKey(new Date())] || 0) >= 1e4 ? ' long' : '') + '">' + fmt(L.attempts) + '</div><div class="sub">누적' + (L.attempts ? ' · 공부한 날 ' + fmt(L.days) + '일' : '') + '</div></div>' +
+          '</div>' +
+          weekStrip(L.byDay) +
         '</section>' +
         paperBlock("home") +
         '<ul class="menu">' +
