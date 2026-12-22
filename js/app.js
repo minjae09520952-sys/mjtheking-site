@@ -496,7 +496,7 @@
       done: done, goal: goal, left: left, extra: due.length - left,
       recalled: due.filter(function (x) { return x.recalled; }).length };
   }
-  var REVIEW_MAX = 20;
+  var REVIEW_MAX = REVIEW_DAILY;   // 복습 한 번에 최대 30개 (하루 목표를 한 번에). 일반 세트는 10개 그대로
   function todaySegs(ri) {
     var out = ""; for (var i = 0; i < ri.goal; i++) out += '<i class="' + (i < ri.done ? "done" : "") + '"></i>'; return out;
   }
