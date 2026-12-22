@@ -1224,8 +1224,8 @@
           }).join("") + '</div>' +
           '<p class="sub" style="margin:16px 0 0">TEST에서 맞히면 오른쪽 상자로 한 칸 올라갑니다.<br>RECALL은 떠올리는 연습이라 맞혀도 올라가지 않습니다. 이어서 TEST로 확인하세요.<br>틀리면 두 칸 내려가고 내일 다시 나옵니다. 맨 왼쪽에서 틀리면 바로 다시 나옵니다.<br>건너뛰면 상자는 그대로이고, 오늘 목록 맨 뒤로 갑니다.<br>복습할 때가 되기 전에 또 맞힌 것은 올라가지 않습니다.<br>과목 전체 복습은 하루 TEST ' + REVIEW_DAILY + '개가 목표입니다.</p>' +
         '</section>' +
-        (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wall rv-words">' +
-          ids.map(function (id) { return '<button type="button" class="' + (isH ? "hanja w-item" : "w-item") + '" data-word="' + esc(id) + '" aria-label="' + esc(WORDS[id].term) + ' 풀이 이력">' + esc(WORDS[id].term) + '</button>'; }).join("") + '</div></section>'
+        (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wordlist rv-words">' +
+          ids.map(function (id) { var w = WORDS[id]; return '<button type="button" class="w" data-word="' + esc(id) + '" aria-label="' + esc(w.term) + ' 풀이 이력"><span class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</span><span class="mean">' + esc(w.meaning) + '</span></button>'; }).join("") + '</div></section>'
           : '<div class="empty">' + (ri.seen ? '지금은 복습할 단어가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 단어가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 단어가 쌓입니다.') + '</div>') +
         '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION</span>' +
           [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]].map(function (d) { return '<button class="chip' + (dirOf(subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div></div>' +

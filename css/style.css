@@ -602,3 +602,6 @@ a.mode { display: block; }
 .a4-end { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: calc(var(--u)*2.5); }
 .a4-fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 20; background: #111; color: #fff; border: 1px solid #555; border-radius: 999px; padding: 10px 18px; font: inherit; font-size: 14px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
 .a4-fab[hidden] { display: none; }
+.rv-words .w { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rv-words .w:active .term { text-decoration: underline; }
+.rv-words .term, .rv-words .mean { display: block; }
