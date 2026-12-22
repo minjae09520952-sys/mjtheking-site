@@ -536,7 +536,54 @@
       });
     });
   })();
+  /* 한자 오답 고르기: 무작위로 고르면 훈이 전혀 다른 글자가 섞여 너무 쉽다. 헷갈리는 것부터 고른다.
+   *  - 모양이 비슷한 글자 (日·目·白, 書·晝·畫, 門·問·聞, 弟·第 …)
+   *  - 음이 같은 글자 (日 날 일 ↔ 一 한 일) · 훈이 같은 글자 (家·室·堂 집)
+   *  - 같은 갈래 (수, 방향, 자연, 계절, 가족, 몸, 색 …)
+   * 점수가 높은 것부터, 같은 점수끼리는 섞어서 매번 조금씩 다르게. */
+  var HJ_LOOK = ["日目白百自", "晝畫書", "明朝服有月", "木本林村", "樹植根校李朴", "大太天夫失", "人入八", "土上工王主",
+    "王主玉住注", "千十午年", "口石右名各合古同向", "子字孝孫學", "門間問聞開", "音意章童立", "靑淸", "同洞動重童",
+    "交校父文", "公共分", "方放旗族", "夕外多名夜", "小少", "水永", "言語話記計讀訓", "力九男功勇", "萬方",
+    "母每海", "東車果速", "西四", "二三工上", "生先主", "兄先光", "弟第", "老孝者", "平半", "用角", "里理野",
+    "弱強", "古苦", "京高", "由油白", "代式", "正定足", "今合會食", "食飮", "身自", "線綠級紙", "直植",
+    "部郡邑", "近遠運道速通", "秋科和利", "草花英苦藥萬", "雪電", "江漢海活消洋油注淸溫洞", "社神祖禮",
+    "住信使作便代例休", "美洋", "國園圖四區", "室家安定字", "才寸村", "死例", "席度庭", "發登", "成戰感",
+    "女始姓安", "頭題", "衣表", "地場堂在", "時昨明晝", "前後", "左右", "內肉", "出山", "川州"];
+  var HJ_KIND = ["一二三四五六七八九十百千萬", "東西南北中外上下左右前後內", "日月火水木金土山川江海天地風雪石林草花樹",
+    "春夏秋冬年時午夕夜朝晝今昨", "父母兄弟子女祖孫夫男人民王主者姓", "口手足目頭心面身體", "白靑黃綠色",
+    "大小長短多少高重強弱遠近", "校敎學文字書讀語話記答問習訓章題科", "家室堂門場園庭邑洞里村郡京國市",
+    "歌樂音圖畫"];
+  function hjIndex(list) { var m = Object.create(null); list.forEach(function (g, gi) { Array.from(g).forEach(function (c) { (m[c] || (m[c] = [])).push(gi); }); }); return m; }
+  var HJ_LOOK_I = hjIndex(HJ_LOOK), HJ_KIND_I = hjIndex(HJ_KIND);
+  function hjShare(m, a, b) { var x = m[a], y = m[b]; return !!(x && y && x.some(function (g) { return y.indexOf(g) >= 0; })); }
+  function hjEums(w) { var out = [w.eum]; (w.alt || []).forEach(function (a) { var t = String(a).split(" "); out.push(t[t.length - 1]); }); return out; }
+  var LV = { A: 0, B: 1, C: 2, D: 3 };
+  function hanjaDistractors(set, w, dir, answer) {
+    var wMeans = [w.meaning].concat(w.alt || []).map(core), wE = hjEums(w), seen = Object.create(null), cands = [];
+    seen[norm(answer)] = 1;
+    DATA.forEach(function (s) {
+      if (s.subject !== "HNJ") return;
+      s.words.forEach(function (o) {
+        if (o.id === w.id) return;
+        var oMeans = [o.meaning].concat(o.alt || []).map(core);
+        if (oMeans.some(function (m) { return wMeans.indexOf(m) >= 0; })) return;   // 정답과 훈음이 겹치면 정답이 둘이 됨
+        var v = dir === "F" ? o.meaning : o.term, k = norm(v);
+        if (seen[k]) return; seen[k] = 1;
+        var look = hjShare(HJ_LOOK_I, w.term, o.term), kind = hjShare(HJ_KIND_I, w.term, o.term);
+        var sameEum = hjEums(o).some(function (e) { return wE.indexOf(e) >= 0; }), sameHun = o.hun === w.hun;
+        var d = Math.abs((LV[s.level] || 0) - (LV[set.level] || 0));
+        // 한자 → 훈음: 음이나 훈이 같으면 정확히 알아야 고를 수 있다. 훈음 → 한자: 모양이 비슷한 글자가 가장 헷갈린다.
+        var sc = (dir === "F" ? (sameEum ? 4 : 0) + (sameHun ? 4 : 0) + (look ? 3 : 0)
+                              : (look ? 5 : 0) + (sameEum ? 3 : 0) + (sameHun ? 3 : 0)) +
+                 (kind ? 2 : 0) + (d === 0 ? 1 : d === 1 ? 0.5 : 0) + Math.random() * 1.5;
+        cands.push({ v: v, sc: sc });
+      });
+    });
+    cands.sort(function (a, b) { return b.sc - a.sc; });
+    return cands.slice(0, 3).map(function (c) { return c.v; });
+  }
   function distractors(set, w, dir, answer) {
+    if (set.subject === "HNJ") return hanjaDistractors(set, w, dir, answer);
     var wMeans = [w.meaning].concat(w.alt || []).map(core);
     var pos = POS[w.id];
     function samePos(o) { return !pos || POS[o.id] === pos; }
