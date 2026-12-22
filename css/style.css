@@ -605,3 +605,8 @@ a.mode { display: block; }
 .rv-words .w { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .rv-words .w:active .term { text-decoration: underline; }
 .rv-words .term, .rv-words .mean { display: block; }
+.stage .choice.was { border-style: dashed; border-color: #777; }
+.stage .choice.was { position: relative; }
+.choice .was-tag { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--sub); letter-spacing: .02em; }
+@media (max-width: 420px) { .wide-only { display: none; } }
+.play-foot #prev[disabled] { opacity: .35; }

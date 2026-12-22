@@ -917,7 +917,7 @@
       at: new Date().toISOString(), durationMs: ms
     };
     if (authUser) r.uid = authUser.id;            // 계정 기록 표시 (로그인하지 않았으면 이 기기 전용)
-    state.records.push(r); markDirty("records", r); s.recordIds.push(r.id);
+    state.records.push(r); markDirty("records", r); s.recordIds.push(r.id); if (s.prevPick) s.prevPick = null;
     s.index++; persist();
   }
 
@@ -979,7 +979,9 @@
           '<div class="segs" aria-hidden="true">' + s.queue.map(function (_, i) { return '<i class="' + (i < s.index ? "done" : i === s.index ? "cur" : "") + '"></i>'; }).join("") + '</div>' +
         '</div>' +
         '<div class="stage enter" id="stage"></div>' +
-        '<div class="play-foot"><button class="btn" id="quit">중단하고 나가기</button><button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button></div>' +
+        '<div class="play-foot"><button class="btn" id="quit" aria-label="중단하고 나가기"><span class="wide-only">중단하고 </span>나가기</button>' +
+          (s.mode === "TEST" ? '<button class="btn" id="prev"' + (s.index > 0 && (s.recordIds || []).length ? '' : ' disabled') + ' aria-label="이전 문제로 돌아가 답 바꾸기">이전 <span class="key">←</span></button>' : '') +
+          '<button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button></div>' +
       '</div>';
 
     var stage = $("#stage");
@@ -992,6 +994,21 @@
     }
     function elapsed() { return Math.round(performance.now() - t0); }
     $("#skip").onclick = function () { if (busy || !ready()) return; busy = true; addRecord(s, p, null, "skipped", elapsed()); next(); };
+    // TEST: 이전 문제로 돌아가 답 바꾸기. 앞 답은 지우고 새로 고른 답만 남긴다(채점은 끝에 하므로 정답은 보여 주지 않음).
+    // 이미 계정에 올라간 답(또는 올리는 중)은 서버와 어긋나므로 바꾸지 않는다.
+    if ($("#prev")) $("#prev").onclick = function () {
+      if (busy || !ready() || s.index <= 0 || !s.recordIds.length) return;
+      var id = s.recordIds[s.recordIds.length - 1], r = null;
+      state.records.some(function (x) { if (x.id === id) { r = x; return true; } return false; });
+      if (r && (r._s || (syncing && authUser))) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
+      busy = true;
+      state.records = state.records.filter(function (x) { return x.id !== id; });
+      dirty.records = dirty.records.filter(function (x) { return x.id !== id; });
+      idbDel("records", [id]); ownVer++;
+      s.recordIds.pop(); s.index--;
+      s.prevPick = r ? { i: s.index, a: r.userAnswer } : null;
+      persist(); next();
+    };
 
     if (s.mode === "RECALL") {
       // 터치 기기의 입력 모드: 한 번 켜면 끌 때까지 유지 (정답 확인은 끄지 않음)
@@ -1065,7 +1082,8 @@
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
-          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span></button>';
+          var was = s.prevPick && s.prevPick.i === s.index && s.prevPick.a === c;   // 돌아왔을 때 앞서 고른 답 표시
+          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
         }).join("") + '</div>';
       var pick = function (i) {
         var c = p.choices[i]; if (c == null || busy || !ready()) return;
@@ -1082,6 +1100,7 @@
         if (e.repeat || e.isComposing) return;   // 누르고 있는 키의 자동 반복은 무시
         if (/^[1-4]$/.test(e.key)) { e.preventDefault(); pick(+e.key - 1); }
         else if (e.key === "Escape" || e.key === "s" || e.key === "S") { e.preventDefault(); $("#skip").click(); }   // 건너뛰기: 두 모드 모두 Esc (S도 됨)
+        else if ((e.key === "ArrowLeft" || e.key === "Backspace") && $("#prev") && !$("#prev").disabled) { e.preventDefault(); $("#prev").click(); }
       });
     }
   }
