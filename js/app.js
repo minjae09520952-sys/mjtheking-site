@@ -1283,14 +1283,17 @@
             return '<div class="r"><span class="' + (isH && r.dir === "F" ? "hanja" : "") + '">' + esc(r.prompt) + '</span><span class="' + (isH && r.dir === "R" ? "hanja" : "") + '">' + esc(r.answer) + '</span>' +
               '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
-        '<div class="btn-row result-actions">' +
-          (wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">' + (function () {
+        '<div class="btn-row result-actions">' + (function () {
+          var retryB = wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">' + (function () {
             var sk = wrong.filter(function (r) { return r.result === "skipped"; }).length, wr = wrong.length - sk;
             return sk ? '다시 풀기 · 틀림 ' + wr + ' · 건너뜀 ' + sk : '오답만 다시 풀기 · ' + wr;
-          })() + '</button>' : '') +
-          (nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '') +
-          (rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : '복습 화면으로') + '</a>'
-              : '<a class="btn" href="#/set/' + esc(sum.setId) + '">세트로 돌아가기</a>') +
+          })() + '</button>' : '';
+          var nextB = nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '';
+          var backB = rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : '복습 화면으로') + '</a>'
+              : '<a class="btn" href="#/set/' + esc(sum.setId) + '">세트로 돌아가기</a>';
+          // 세트 RECALL을 끝내면: 세트로 돌아가기 → 다음 세트 → 다시 풀기 (세트로 돌아가 TEST를 이어 하기 쉽게)
+          return sum.mode === "RECALL" && !rv ? backB + nextB + retryB : retryB + nextB + backB;
+        })() +
           '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
         '<p class="closing">EFFORT VISIBLE.</p>' +
       '</div>';
