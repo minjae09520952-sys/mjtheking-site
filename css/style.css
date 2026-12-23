@@ -652,3 +652,33 @@ a.mode { display: block; }
 @media (prefers-reduced-motion: reduce) { .info-pop { animation: none; } }
 .sb .info { color: inherit; opacity: .55; }
 .info::before { content: "i"; }
+/* 모든 화면 아래: 약관 · 방침 · 문의 */
+.site-foot { max-width: 1040px; margin: 0 auto; padding: 24px calc(var(--u)*3) 40px; display: flex; flex-wrap: wrap; gap: 6px 18px; border-top: 1px solid var(--line); font-size: 12px; }
+.site-foot a { color: var(--sub); text-decoration: none; }
+.site-foot a:hover { color: var(--text); text-decoration: underline; }
+html.in-play .site-foot { display: none; }
+/* i를 버튼·링크 밖으로: 칸 안에 형제로 두고 오른쪽 위에 겹친다 */
+.mcell { position: relative; display: grid; }
+.mcell > .mode { width: 100%; height: 100%; }
+.sbcell { position: relative; display: grid; }
+.sbcell > .sb { width: 100%; }
+.info.corner { position: absolute; top: calc(var(--u)*3 + 4px); right: calc(var(--u)*3); margin: 0; }
+.sbcell > .info.corner { top: 8px; right: 10px; }
+.info.on-solid { color: #444; }
+button.info { padding: 0; background: transparent; }
+.home-paper-link { display: block; color: inherit; text-decoration: none; }
+/* 결과 '다시 볼 문제': 휴대폰에서도 내 답을 둘째 줄로 보여 준다 */
+@media (max-width: 640px) {
+  .review .r .c3 { display: block; grid-column: 1 / -1; margin-top: -6px; font-size: 13px; }
+  .review .r .c3::before { content: "내 답"; color: var(--dim); display: inline-block; margin-right: 8px; }   /* inline-block: 오답 취소선이 라벨에 번지지 않게 */
+  .review .r.head .c3 { display: none; }
+}
+@media (max-width: 640px) {
+  /* 하단 고정 시작 바가 있는 화면: 마지막 줄(약관·출처)이 바에 가리지 않게 */
+  body:has(.has-startbar) .site-foot { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .has-startbar { padding-bottom: calc(var(--u)*6); }
+  .site-foot { padding-left: calc(var(--u)*2.5); padding-right: calc(var(--u)*2.5); }
+}
+.first-cta { margin-top: calc(var(--u)*4); display: flex; flex-wrap: wrap; gap: var(--u); align-items: center; }
+.first-cta .sub { flex-basis: 100%; margin: calc(var(--u)*1) 0 0; }
+.h3 { font-size: 15px; font-weight: 600; margin: calc(var(--u)*3) 0 var(--u); }

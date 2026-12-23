@@ -51,25 +51,26 @@
   var SETS = Object.create(null); DATA.forEach(function (s) { SETS[s.id] = s; });
   var WORDS = Object.create(null), WORD_SET = Object.create(null); DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
 
+  function loadActive() {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
+    var a = load("active2", null);
+    if (a && typeof a === "object" && !Array.isArray(a)) {
+      // 진행 중 세션: 주인 키(guest 또는 계정 id) → { 세트 키 → 세션 }. 형식이 다르면 버린다.
+      var out = { guest: {} };
+      Object.keys(a).forEach(function (o) {
+        if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
+        var m = out[o] = {};
+        Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && x && typeof x === "object" && Array.isArray(x.queue) && RX.id.test(x.id) &&
+            ((+x.index || 0) > 0 || (Array.isArray(x.recordIds) && x.recordIds.length))) m[k] = x;   // 한 문제도 안 푼 세션은 버림
+        });
+      });
+      return out;
+    }
+    var old = load("active", {}); return { guest: old || {} };   // 예전 형식은 로그인 전 것으로 본다
+  }
   var state = {
     records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
     sessions: [],                       // 끝난 세션 요약 (IndexedDB)
-    activeAll: (function () {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
-      var a = load("active2", null);
-      if (a && typeof a === "object" && !Array.isArray(a)) {
-        // 진행 중 세션: 주인 키(guest 또는 계정 id) → { 세트 키 → 세션 }. 형식이 다르면 버린다.
-        var out = { guest: {} };
-        Object.keys(a).forEach(function (o) {
-          if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
-          var m = out[o] = {};
-          Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && x && typeof x === "object" && Array.isArray(x.queue) && RX.id.test(x.id) &&
-              ((+x.index || 0) > 0 || (Array.isArray(x.recordIds) && x.recordIds.length))) m[k] = x;   // 한 문제도 안 푼 세션은 버림
-          });
-        });
-        return out;
-      }
-      var old = load("active", {}); return { guest: old || {} };   // 예전 형식은 로그인 전 것으로 본다
-    })(),
+    activeAll: loadActive(),
     ui: { subjectFilter: {}, play: null }
   };
   // 지금 화면의 주인: 로그인했으면 그 계정, 아니면 이 기기의 로그인 전 기록
@@ -155,6 +156,26 @@
     save("active2", state.activeAll);
     requestPersist();
   }
+  /* 다른 탭에서 푼 기록 반영: 이 탭으로 돌아오거나 다른 탭이 진행 상태를 바꾸면 저장소에서 다시 읽는다.
+   * 푸는 중에는 건드리지 않는다. */
+  var reloading = false, reloadAt = 0;
+  function reloadFromStore() {
+    if (!IDB || !storageReady || reloading || /^#\/play/.test(location.hash) || Date.now() - reloadAt < 800) return;
+    reloading = true; reloadAt = Date.now();
+    flushIdb().then(function () { return Promise.all([idbAll("records"), idbAll("sessions")]); }).then(function (r) {
+      var recs = cleanAll(r[0], cleanRecord), sess = cleanAll(r[1], cleanSession), act = loadActive();
+      var same = recs.length === state.records.length && sess.length === state.sessions.length && JSON.stringify(act) === JSON.stringify(state.activeAll);
+      reloading = false;
+      if (same || /^#\/play/.test(location.hash)) return;
+      recs.sort(byAt);
+      sess.sort(function (a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; });
+      state.records = recs; state.sessions = sess; state.activeAll = act; ownVer++;
+      if (!document.querySelector(".ask-backdrop")) { var y = window.scrollY; route(); window.scrollTo(0, y); }   // 열린 창이 있으면 다음 화면 이동 때 반영. 보던 위치는 그대로
+    }).catch(function () { reloading = false; });
+  }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") reloadFromStore(); });
+  window.addEventListener("focus", reloadFromStore);
+  window.addEventListener("storage", function (e) { if (e.key === NS + "active2") reloadFromStore(); });
   var persistAsked = false;
   function requestPersist() {             // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
     if (persistAsked || !state.records.length) return; persistAsked = true;
@@ -190,12 +211,14 @@
   /* ⓘ 설명: 낯선 용어 옆의 작은 i를 누르면 짧은 설명이 뜬다. 다시 누르거나 바깥을 누르면 닫힌다. */
   var INFO = {
     STUDY: ["STUDY", "단어와 뜻을 목록으로 훑어봅니다. 기록에 남지 않으니, 처음 보는 세트를 풀기 전에 미리 볼 때 쓰세요."],
+    STUDY_H: ["STUDY", "한자와 훈음을 목록으로 훑어봅니다. 기록에 남지 않으니, 처음 보는 세트를 풀기 전에 미리 볼 때 쓰세요."],
     RECALL: ["RECALL", "문제를 보고 답을 머릿속으로 먼저 떠올립니다. 그다음 정답을 보고 맞았는지 스스로 고릅니다. 떠올리는 연습이라 복습 상자는 올라가지 않습니다."],
-    TEST: ["TEST", "보기 4개 중에서 고르는 시험입니다. 채점은 다 푼 뒤에 한꺼번에 합니다. TEST에서 맞혀야 복습 상자가 올라가고, 세트가 DONE이 됩니다."],
-    REVIEW: ["REVIEW", "전에 푼 단어 중 다시 볼 때가 된 단어만 모아서 풉니다. 잊어버릴 때쯤 다시 나오도록 간격을 조절해서, 적게 풀어도 오래 기억하게 돕습니다."],
-    BOXES: ["BOXES", "단어마다 상자가 있습니다. TEST에서 맞히면 오른쪽 상자로 옮겨져 1일, 3일, 7일, 14일, 30일 뒤처럼 점점 늦게 나옵니다. 틀리면 왼쪽으로 돌아와 곧 다시 나옵니다."],
+    TEST: ["TEST", "보기 4개 중에서 고르는 시험입니다. 채점은 다 푼 뒤에 한꺼번에 합니다. TEST에서 맞혀야 복습 상자가 올라갑니다. 세트의 모든 문제에 답하면 DONE입니다."],
+    REVIEW: ["REVIEW", "전에 풀었거나 건너뛴 문제 중 다시 볼 때가 된 것만 모아서 풉니다. 잊어버릴 때쯤 다시 나오도록 간격을 조절해서, 적게 풀어도 오래 기억하게 돕습니다."],
+    BOXES: ["BOXES", "문제마다 상자가 있습니다. TEST에서 맞히면 오른쪽 상자로 옮겨져 1일, 3일, 7일, 14일, 30일 뒤처럼 점점 늦게 나옵니다. 틀리면 두 칸 왼쪽(가장 아래는 1일)으로 가서 내일 다시 나옵니다."],
     STATUS: ["NEW · IN PROGRESS · DONE", "NEW는 아직 안 푼 세트, IN PROGRESS는 풀기 시작한 세트입니다. 세트의 모든 단어를 TEST에서 한 번씩 답하면 DONE이 됩니다. 틀려도 되지만, 건너뛴 문제는 세지 않습니다."],
     DIRECTION: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. 예를 들어 \"영어 → 뜻\"은 영어를 보고 뜻을 맞히고, \"뜻 → 영어\"는 뜻을 보고 영어를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
+    DIRECTION_H: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. \"한자 → 훈음\"은 한자를 보고 훈음을 맞히고, \"훈음 → 한자\"는 훈음을 보고 한자를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
     LEVEL: ["LEVEL", "난이도입니다. 영어는 초급부터 고급까지, 한자는 한자능력검정시험 급수(8급부터 6급까지)를 따릅니다."],
     ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 단어를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
     SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다."],
@@ -204,12 +227,13 @@
     SKIPPED: ["SKIPPED", "답하지 않고 넘긴 문제 수입니다. 건너뛴 문제는 풀이 수에 들어가지 않고, 다시 풀기로 나중에 풀 수 있습니다."],
     TODAY: ["TODAY", "오늘 답한 문제 수입니다. 자정이 지나면 0부터 다시 셉니다. 아래 막대는 최근 7일 동안 날마다 푼 문제 수입니다."],
     LIFETIME: ["LIFETIME", "지금까지 답한 문제를 모두 더한 수입니다. 틀린 문제도 노력이라 함께 셉니다. 건너뛴 문제는 세지 않습니다."],
-    PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 한 장에 약 647문제가 들어갑니다."],
+    PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 한 장에 약 650문제가 들어갑니다."],
     SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다."]
   };
-  function info(key) {
+  // i는 다른 버튼·링크 안에 넣지 않는다(버튼 안의 버튼). 카드·시작 바에서는 감싸는 칸 안에 형제로 두고 자리만 겹친다.
+  function info(key, cls) {
     var x = INFO[key]; if (!x) return "";
-    return '<span class="info" role="button" tabindex="0" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false"></span>';
+    return '<button type="button" class="info' + (cls ? ' ' + cls : '') + '" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false"></button>';
   }
   var infoPop = null, infoFor = null;
   function closeInfo() {
@@ -224,10 +248,11 @@
     infoPop.className = "info-pop"; infoPop.setAttribute("role", "tooltip");
     infoPop.innerHTML = '<b>' + esc(x[0]) + '</b><p>' + esc(x[1]) + '</p>';
     document.body.appendChild(infoPop);
-    var r = el.getBoundingClientRect(), W = Math.min(300, window.innerWidth - 24), H;
+    var VW = document.documentElement.clientWidth || window.innerWidth;   // 스크롤바 폭을 뺀 실제 보이는 폭
+    var r = el.getBoundingClientRect(), W = Math.min(300, VW - 24), H;
     infoPop.style.width = W + "px";
     H = infoPop.offsetHeight;
-    var left = Math.max(12, Math.min(r.left + r.width / 2 - W / 2, window.innerWidth - W - 12));
+    var left = Math.max(12, Math.min(r.left + r.width / 2 - W / 2, VW - W - 12));
     var top = r.bottom + 8 + H > window.innerHeight - 8 && r.top - 8 - H > 8 ? r.top - 8 - H : r.bottom + 8;
     infoPop.style.left = left + "px"; infoPop.style.top = top + "px";
   }
@@ -323,8 +348,9 @@
       '<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="ask-t">' +
         '<p class="ask-t" id="ask-t">' + o.lines.map(esc).join("<br>") + '</p>' +
         (o.note ? '<p class="ask-note">' + esc(o.note).replace(/\n/g, "<br>") + '</p>' : '') +
-        '<div class="ask-btns"><button class="btn" data-a="0">' + esc(o.cancel || "취소") + '</button>' +
-        '<button class="btn solid" data-a="1">' + esc(o.confirm || "확인") + '</button></div>' +
+        // 되돌릴 수 없는 일(버리기·탈퇴)은 취소를 강조하고 실행 버튼은 점선으로
+        '<div class="ask-btns"><button class="btn' + (o.danger ? ' solid' : '') + '" data-a="0">' + esc(o.cancel || "취소") + '</button>' +
+        '<button class="btn ' + (o.danger ? 'danger' : 'solid') + '" data-a="1">' + esc(o.confirm || "확인") + '</button></div>' +
       '</div>';
     document.body.appendChild(wrap);
     var done = function (yes) {
@@ -391,9 +417,9 @@
    * 실제 A4 PDF로 뽑아 센 값: 한 장에 약 647문제 (2026-12-20 측정). 나중에 A4 출력을 만들면 같은 배치를 쓴다. */
   var PAPER_PER_PAGE = 647;
   // 종이에 적힐 한 문제: "번호 단어 뜻 ○". 번호는 장마다 1부터 (장마다 들어가는 양이 같도록)
-  function paperEntry(r, i) {
+  function paperEntry(r, i, pend) {
     var w = WORDS[r.wordId];
-    return (i % PAPER_PER_PAGE + 1) + " " + (w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || "")) + (r.result === "correct" ? " ○" : " ✕");
+    return (i % PAPER_PER_PAGE + 1) + " " + (w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || "")) + (pend && pend[r.id] ? " ·" : r.result === "correct" ? " ○" : " ✕");   // 진행 중 TEST는 채점 전이라 ·
   }
   /* PAPER: 푼 문제를 A4에 7pt로 빽빽하게 이어 적은 종이.
    * 홈: 지금 채우는 장을 실제 글자 크기로 크게 보여 주고, 누르면 RECORD에서 펼쳐진 채로 열린다.
@@ -404,20 +430,23 @@
     return { rs: rs, n: n, full: full, pages: n / PAPER_PER_PAGE, inPage: n - full * PAPER_PER_PAGE };
   }
   function paperText(P, p) {   // p번째(0부터) 장의 글. 가장 최근 문제는 검은 띠
-    var out = [], end = Math.min(P.n, (p + 1) * PAPER_PER_PAGE);
-    for (var i = p * PAPER_PER_PAGE; i < end; i++) out.push(i === P.n - 1 ? '<b class="newest">' + esc(paperEntry(P.rs[i], i)) + '</b>' : esc(paperEntry(P.rs[i], i)));
+    var out = [], end = Math.min(P.n, (p + 1) * PAPER_PER_PAGE), pend = pendingTest();
+    for (var i = p * PAPER_PER_PAGE; i < end; i++) out.push(i === P.n - 1 ? '<b class="newest">' + esc(paperEntry(P.rs[i], i, pend)) + '</b>' : esc(paperEntry(P.rs[i], i, pend)));
     return out.join("  ");
   }
   function paperBlock(where) {
     var P = paperData(), n = P.n, pages = P.pages, part = pages - P.full;
     var big = n === 0 ? "0장" : pages < 0.01 ? fmt(n) + "문제" : pages < 10 ? (Math.floor(pages * 100) / 100).toFixed(2) + "장" : (Math.floor(pages * 10) / 10).toFixed(1) + "장";
     var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : paperText(P, P.full);
-    var head = "PLUS_ALPHA · RECORD · " + (P.full + 1) + "번째 장" + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
-    var foot = n === 0 ? "한 장 ≈ " + PAPER_PER_PAGE + "문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 아래로 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 더";
+    var head = "PLUS_ALPHA · RECORD · PAGE " + (P.full + 1) + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
+    var foot = n === 0 ? "한 장에 약 650문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 채우려면 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 남음";
+    var paperSub = '푼 문제를 실제 글자 크기로 A4에 빽빽하게 적으면 이만큼입니다.';
     var top = '<p class="eyebrow">PAPER · A4' + info("PAPER") + '</p><div class="paper-num">' + big + '</div>' +
-      '<p class="sub ko-line">푼 문제를 실제 글자 크기로 A4에 빽빽하게 적으면 이만큼입니다.</p>';
+      '<p class="sub ko-line">' + paperSub + '</p>';
     var sheet = '<div class="a4-head">' + head + '</div><div class="a4-text">' + body + '</div><div class="a4-fade"></div><div class="a4-foot">' + foot + '</div>';
-    if (where === "home") return '<a class="home-paper" href="#/record" id="home-paper" aria-label="A4 ' + big + ' · 펼쳐 보기">' + top + '<div class="a4-live">' + sheet + '</div></a>';
+    if (where === "home") return '<section class="home-paper"><p class="eyebrow">PAPER · A4' + info("PAPER") + '</p>' +
+      '<a class="home-paper-link" href="#/record" id="home-paper" aria-label="A4 ' + big + ' · 펼쳐 보기"><div class="paper-num">' + big + '</div>' +
+      '<p class="sub ko-line">' + paperSub + '</p><div class="a4-live">' + sheet + '</div></a></section>';
     var can = n > 0;
     return '<section class="rec-paper" id="paper">' + top +
       '<div class="a4-live' + (can ? ' a4-tap' : '') + '" id="a4-cur"' + (can ? ' role="button" tabindex="0" aria-expanded="false" aria-label="A4 펼치기"' : '') + '>' + sheet +
@@ -430,8 +459,8 @@
     if (!cur || !cur.classList.contains("a4-tap")) return;
     var P = paperData(), next = P.full - 1;
     function sheetHtml(p) {
-      return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · ' + (p + 1) + '번째 장<span>' + fmt(PAPER_PER_PAGE) + '문제 · 다 채움</span></div>' +
-        '<div class="a4-text">' + paperText(P, p) + '</div><div class="a4-foot">' + (p + 1) + '번째 장 끝</div></div>';
+      return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · PAGE ' + (p + 1) + '<span>' + fmt(PAPER_PER_PAGE) + '문제 · 다 채움</span></div>' +
+        '<div class="a4-text">' + paperText(P, p) + '</div><div class="a4-foot">PAGE ' + (p + 1) + ' 끝</div></div>';
     }
     function endHtml() { return '<div class="a4-end"><span class="sub">' + (P.full ? '첫 장까지 모두 펼쳤습니다. ' : '') + '총 ' + fmt(P.n) + '문제</span><button type="button" class="btn" data-fold>접기</button></div>'; }
     function addOne() {
@@ -509,9 +538,17 @@
    * 상태는 저장하지 않고 풀이 기록에서 매번 다시 계산한다 → 백업·가져오기와 항상 일치. */
   var BOX_DAYS = [0, 1, 3, 7, 14, 30], DAY_MS = 86400000;
   function sameDay(a, b) { var x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
+  /* 진행 중인(아직 끝나지 않은) TEST의 기록. TEST는 다 푼 뒤에 채점하므로, 끝나기 전에는
+   * ○✕·복습 상자·단어 이력 어디에도 맞고 틀림이 드러나지 않게 이 기록들을 빼고 계산한다. */
+  function pendingTest() {
+    var m = Object.create(null), a = state.active;
+    Object.keys(a).forEach(function (k) { var x = a[k]; if (x && x.mode === "TEST") (x.recordIds || []).forEach(function (id) { m[id] = 1; }); });
+    return m;
+  }
   function reviewState() {
-    var st = {};
+    var st = {}, pend = pendingTest();
     mine().r.forEach(function (r) {
+      if (pend[r.id]) return;
       if (r.result !== "correct" && r.result !== "wrong" && r.result !== "skipped") return;
       var t = Date.parse(r.at), w = st[r.wordId] || (st[r.wordId] = { box: 0, due: 0, last: 0, n: 0, skip: 0, ans: 0, rc: 0 });
       w.n++; w.last = t;
@@ -696,11 +733,17 @@
 
   /* ── Router ──────────────────────────────────────────── */
   var app = $("#app");
+  // 새 화면은 맨 위에서: 진행 중인 부드러운 스크롤(STUDY 펼치기 등)이 남아 있어도 끊고 올린다
+  function toTop() {
+    try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); } catch (e) {}
+    window.scrollTo(0, 0);
+  }
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
     var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
     if (h[0] !== "record") paperOpen = false;
+    document.documentElement.classList.toggle("in-play", h[0] === "play");   // 푸는 중에는 아래 약관 줄을 숨긴다
     if (h[0] !== "play") { dropEmptySession(state.ui.play); state.ui.play = null; setKeys(null); }
     switch (h[0]) {
       case "problems": h[1] ? viewSetList(h[1].toUpperCase()) : viewSubjects(); break;
@@ -717,7 +760,7 @@
       case "": viewHome(); break;
       default: viewNotFound("없는 주소입니다.");
     }
-    window.scrollTo(0, 0);
+    toTop();
     // 화면이 스스로 포커스를 둔 곳(예: RECALL 입력칸)이 있으면 빼앗지 않는다
     var ae = document.activeElement;
     if (!ae || ae === document.body || !app.contains(ae) || !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(ae.tagName)) app.focus({ preventScroll: true });
@@ -766,6 +809,9 @@
           '<p class="eyebrow">PLUS_ALPHA</p>' +
           '<h1 class="h1">EFFORT VISIBLE.</h1>' +
           '<p class="slogan">노력을 보이게.</p>' +
+          // 처음 온 사람: 0이 가득한 숫자보다 시작할 곳을 먼저
+          (L.attempts ? '' : '<div class="first-cta"><a class="btn solid" href="#/set/ENG_A_0001">첫 세트 시작 · ENG_A_0001</a><a class="btn" href="#/problems">세트 고르기</a>' +
+            '<p class="sub">영단어 570개 · 한자 300자. 푼 문제는 모두 기록되고 A4에 쌓입니다.</p></div>') +
         '</section>' +
         '<section class="lifetime" aria-label="오늘과 누적 기록">' +
           '<div class="life-two">' +
@@ -792,7 +838,7 @@
       return '<a class="subject" href="#/problems/' + code.toLowerCase() + '">' +
         '<div class="code">' + code + '</div>' +
         '<div class="name">' + SUBJECT[code].name + '</div>' +
-        '<div class="sub">' + SUBJECT[code].ko + ' · 세트 ' + sets.length + ' · ' + words + '개</div>' +
+        '<div class="sub">' + SUBJECT[code].ko + ' ' + sets.length + '세트 · ' + words + '개</div>' +
         (function () { var ri = reviewInfo(code); return ri.left ? '<div class="due-line">오늘 복습 ' + ri.left + '개</div>' : ri.done ? '<div class="due-line off">오늘 복습 끝</div>' : ''; })() + '</a>';
     }
     app.innerHTML =
@@ -817,7 +863,7 @@
         '<p class="eyebrow"><a href="#/problems">01 · PROBLEMS</a> / ' + code + '</p>' +
         '<h1 class="h1">' + SUBJECT[code].name + '</h1>' +
         (function () { var ri = reviewInfo(code); return '<a class="review-banner' + (ri.left ? ' on' : '') + '" href="#/review/' + code.toLowerCase() + '">' +
-          '<span><span class="k">REVIEW · TODAY</span><b>' + (ri.left ? '오늘 복습 ' + ri.done + ' / ' + ri.goal : ri.done ? '오늘 복습 끝 · ' + ri.done + '개' : '지금 복습할 단어 없음') + '</b>' +
+          '<span><span class="k">REVIEW · TODAY</span><b>' + (ri.left ? '오늘 복습 ' + ri.done + ' / ' + ri.goal : ri.done ? '오늘 복습 끝 · ' + ri.done + '개' : '지금 복습할 ' + (code === "HNJ" ? '한자' : '단어') + ' 없음') + '</b>' +
           (ri.goal ? '<span class="segs mini">' + todaySegs(ri) + '</span>' : '') + '</span><span class="arrow" aria-hidden="true">→</span></a>'; })() +
         '<div class="toolbar">' +
           '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
@@ -825,7 +871,7 @@
             '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL' + info("LEVEL") + '</span>' +
               ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + lvName(code, l)) + '</button>'; }).join("") + '</div>' +
             '<div class="row" role="group" aria-label="진행 상태"><span class="lbl">STATUS</span>' +
-              [["ALL", "전체"], ["new", "NEW"], ["prog", "진행 중"], ["done", "완료"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
+              [["ALL", "전체"], ["new", "NEW"], ["prog", "IN PROGRESS"], ["done", "DONE"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
           '</div>' +
         '</div>' +
         '<div class="sets" id="sets"></div>' +
@@ -912,27 +958,29 @@
           '<div><div class="k">ATTEMPTS' + info("ATTEMPTS") + '</div><div class="v">' + fmt(st.attempts) + '</div></div>' +
           '<div><div class="k">SESSIONS' + info("SESSIONS") + '</div><div class="v">' + fmt(st.sessions) + '</div></div>' +
         '</div>' +
-        '<p class="done-rule"><b>' + STATUS_LABEL[st.status] + '</b>' + info("STATUS") + ' · ' + (st.status === "done" ? '모든 단어를 TEST에서 답했습니다.' :
-          'TEST에서 답한 단어 ' + st.testN + ' / ' + set.words.length + '<br><span class="dim">TEST를 끝까지 풀어 모든 단어에 답하면 DONE입니다. 틀려도 괜찮지만, 건너뛴 문제는 세지 않습니다.</span>') + '</p>' +
+        '<p class="done-rule"><b>' + STATUS_LABEL[st.status] + '</b>' + info("STATUS") + ' · ' + (st.status === "done" ? '모든 ' + (isH ? '한자' : '단어') + '를 TEST에서 답했습니다.' :
+          '끝낸 TEST에서 답한 ' + (isH ? '한자' : '단어') + ' ' + st.testN + ' / ' + set.words.length +
+          (act && act.mode === "TEST" ? ' · 지금 푸는 TEST ' + Math.max(+act.index || 0, (act.recordIds || []).length) + ' / ' + act.queue.length : '') +   // 진행 중인 TEST는 끝나야 셈
+          '<br><span class="dim">TEST를 끝까지 풀어 모든 ' + (isH ? '한자' : '단어') + '에 답하면 DONE입니다. 틀려도 괜찮지만, 건너뛴 문제는 세지 않습니다.</span>') + '</p>' +
         (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + esc(progressOf(act).text) + '</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
         '<div class="opts">' +
-          '<div class="row"><span class="lbl">DIRECTION' + info("DIRECTION") + '</span>' + dirs.map(function (d) { return '<button class="chip' + (dirOf(set.subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
+          '<div class="row"><span class="lbl">DIRECTION' + info(isH ? "DIRECTION_H" : "DIRECTION") + '</span>' + dirs.map(function (d) { return '<button class="chip' + (dirOf(set.subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div>' +
           '<div class="row"><span class="lbl">ORDER</span><button class="chip' + (setOpts.shuffle ? ' on' : '') + '" data-shuf="1">무작위</button><button class="chip' + (!setOpts.shuffle ? ' on' : '') + '" data-shuf="0">순서대로</button></div>' +
         '</div>' +
         '<div class="modes">' +
-          '<button class="mode" data-mode="STUDY"><div class="t">STUDY' + info("STUDY") + '</div><div class="d">' + (isH ? '한자와 훈음을' : '단어와 뜻을') + ' 훑어봅니다.<br>기록에는 남지 않습니다.</div></button>' +
-          '<button class="mode mode-start" data-mode="RECALL"><div class="t">RECALL' + info("RECALL") + '</div><div class="d">답을 먼저 떠올린 다음,<br>정답을 보고 스스로 채점합니다.</div></button>' +
-          '<button class="mode mode-start" data-mode="TEST"><div class="t">TEST' + info("TEST") + '</div><div class="d">보기 4개 중에서 고릅니다.<br>채점은 다 푼 뒤에 한꺼번에 합니다.</div></button>' +
+          '<div class="mcell"><button class="mode" data-mode="STUDY"><div class="t">STUDY</div><div class="d">' + (isH ? '한자와 훈음을' : '단어와 뜻을') + ' 훑어봅니다.<br>기록에는 남지 않습니다.</div></button>' + info(isH ? "STUDY_H" : "STUDY", "corner") + '</div>' +
+          '<div class="mcell mode-start"><button class="mode" data-mode="RECALL"><div class="t">RECALL</div><div class="d">답을 먼저 떠올린 다음,<br>정답을 보고 스스로 채점합니다.</div></button>' + info("RECALL", "corner") + '</div>' +
+          '<div class="mcell mode-start"><button class="mode" data-mode="TEST"><div class="t">TEST</div><div class="d">보기 4개 중에서 고릅니다.<br>채점은 다 푼 뒤에 한꺼번에 합니다.</div></button>' + info("TEST", "corner") + '</div>' +
           (function () { var n = reviewInfo(set.subject, set.id).due.length;
-            return '<a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + info("REVIEW") + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
-              (n ? '이 세트에서 지금 복습할 단어 ' + n + '개' : '이 세트는 지금 복습할 단어가 없습니다.') + '</div></a>'; })() +
+            return '<div class="mcell"><a class="mode" href="#/review/' + set.subject.toLowerCase() + '/' + set.id + '"><div class="t">REVIEW' + (n ? ' <span class="due-badge">' + n + '</span>' : '') + '</div><div class="d">' +
+              (n ? '이 세트에서 지금 복습할 ' + (isH ? '한자 ' : '단어 ') + n + '개' : '이 세트는 지금 복습할 ' + (isH ? '한자가' : '단어가') + ' 없습니다.') + '</div></a>' + info("REVIEW", "corner") + '</div>'; })() +
         '</div>' +
         '<div id="study"></div>' +
         // 휴대폰: 엄지가 닿는 하단 고정 시작 바 (목록의 RECALL·TEST 칸은 휴대폰에서 숨김)
         '<div class="startbar" role="group" aria-label="시작">' +
-          '<button class="sb" data-mode="RECALL"><b>RECALL 시작' + info("RECALL") + '</b><span>떠올리고 스스로 채점</span></button>' +
-          '<button class="sb solid" data-mode="TEST"><b>TEST 시작' + info("TEST") + '</b><span>보기 4개 · 다 풀고 채점</span></button>' +
+          '<div class="sbcell"><button class="sb" data-mode="RECALL"><b>RECALL 시작</b><span>떠올리고 스스로 채점</span></button>' + info("RECALL", "corner") + '</div>' +
+          '<div class="sbcell"><button class="sb solid" data-mode="TEST"><b>TEST 시작</b><span>보기 4개 · 다 풀고 채점</span></button>' + info("TEST", "corner on-solid") + '</div>' +
         '</div>' +
         '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
       '</div>';
@@ -980,16 +1028,16 @@
   function progressOf(cur) {
     var ids = Object.create(null); (cur.recordIds || []).forEach(function (x) { ids[x] = 1; });
     var ans = 0, sk = 0; state.records.forEach(function (r) { if (ids[r.id]) { if (isAttempt(r)) ans++; else sk++; } });
-    var total = cur.queue ? cur.queue.length : 0, at = +cur.index || 0;
-    return { answered: ans, skipped: sk, at: at, total: total, left: Math.max(0, total - at),
+    var total = cur.queue ? cur.queue.length : 0, at = +cur.index || 0, got = Math.max(at, (cur.recordIds || []).length);   // 이전으로 돌아가 멈춘 경우 앞서 푼 것까지
+    return { answered: ans, skipped: sk, at: at, total: total, left: Math.max(0, total - got),
       text: at + " / " + total + "에서 멈춤 · 답 " + ans + (sk ? " · 건너뜀 " + sk : ""),
-      note: "지금까지 답한 " + ans + "문제" + (sk ? "와 건너뛴 " + sk + "문제" : "") + "는 기록에 남습니다.\n남은 " + Math.max(0, total - at) + "문제는 이어서 풀 수 없게 됩니다." };
+      note: "지금까지 답한 " + ans + "문제" + (sk ? "와 건너뛴 " + sk + "문제" : "") + "는 기록에 남습니다.\n남은 " + Math.max(0, total - got) + "문제는 이어서 풀 수 없게 됩니다." };
   }
   // 진행 중 세션 버리기 (세트 화면·복습 화면 공통 문구)
   function askDiscard(cur, then) {
     ask({ lines: ["풀다 만 " + josa(cur.mode, "을", "를") + " 버릴까요?"],
       note: progressOf(cur).note,
-      confirm: "버리기", onConfirm: then });
+      confirm: "버리기", danger: true, onConfirm: then });
   }
   function confirmActive(key, target, go2) {
     var cur = state.active[key];
@@ -1043,10 +1091,20 @@
       at: new Date().toISOString(), durationMs: ms
     };
     if (authUser) r.uid = authUser.id;            // 계정 기록 표시 (로그인하지 않았으면 이 기기 전용)
-    state.records.push(r); markDirty("records", r); s.recordIds.push(r.id); if (s.prevPick) s.prevPick = null;
+    var oldId = s.recordIds[s.index];
+    if (oldId) {   // 이전으로 돌아와 새로 답함: 앞 답을 지우고 이 답으로 바꾼다
+      var old = recById(oldId);
+      if (old && (old._s || (syncing && authUser))) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); s.index++; persist(); return; }
+      state.records = state.records.filter(function (x) { return x.id !== oldId; });
+      dirty.records = dirty.records.filter(function (x) { return x.id !== oldId; });
+      idbDel("records", [oldId]); ownVer++;
+      s.recordIds[s.index] = r.id;
+    } else s.recordIds.push(r.id);
+    state.records.push(r); markDirty("records", r);
     s.index++; persist();
   }
 
+  function recById(id) { var f = null; state.records.some(function (x) { if (x.id === id) { f = x; return true; } return false; }); return f; }
   function finishSession(s) {
     var recs = state.records.filter(function (r) { return r.sessionId === s.id; });
     var summary = {
@@ -1089,6 +1147,7 @@
     if (!s) { location.hash = "#/problems"; return; }
     if (s.index >= s.queue.length) { finishSession(s); return; }
     var p = s.queue[s.index], t0 = performance.now(), revealed = false, busy = false;
+    var here = s.recordIds[s.index] ? recById(s.recordIds[s.index]) : null;   // 이전으로 돌아온 문제면 앞서 낸 답
     // 새 문제가 뜬 직후 잠깐은 입력을 받지 않는다: 앞 문제에서 연달아 누른 키·두 번 탭이
     // 아직 보지도 못한 다음 문제에 적용되지 않도록 (등장 애니메이션 시간과 맞춤)
     // 앞 문제에서 이어진 입력(두 번 탭, 연달아 누른 키)이 새 문제에 적용되지 않게 아주 잠깐만 막는다.
@@ -1106,8 +1165,9 @@
         '</div>' +
         '<div class="stage enter" id="stage"></div>' +
         '<div class="play-foot"><button class="btn" id="quit" aria-label="중단하고 나가기"><span class="wide-only">중단하고 </span>나가기</button>' +
-          (s.mode === "TEST" ? '<button class="btn" id="prev"' + (s.index > 0 && (s.recordIds || []).length ? '' : ' disabled') + ' aria-label="이전 문제로 돌아가 답 바꾸기">이전 <span class="key">←</span></button>' : '') +
-          '<button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button></div>' +
+          (s.mode === "TEST" ? '<button class="btn" id="prev"' + (s.index > 0 ? '' : ' disabled') + ' aria-label="이전 문제로 돌아가기">이전 <span class="key">←</span></button>' : '') +
+          (here && here.result !== "skipped" ? '<button class="btn" id="skip" aria-label="고른 답 그대로 다음 문제로">다음 <span class="key">→</span></button>'
+                                             : '<button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button>') + '</div>' +
       '</div>';
 
     var stage = $("#stage");
@@ -1119,21 +1179,18 @@
       setKeys(null); viewPlay();
     }
     function elapsed() { return Math.round(performance.now() - t0); }
-    $("#skip").onclick = function () { if (busy || !ready()) return; busy = true; addRecord(s, p, null, "skipped", elapsed()); next(); };
-    // TEST: 이전 문제로 돌아가 답 바꾸기. 앞 답은 지우고 새로 고른 답만 남긴다(채점은 끝에 하므로 정답은 보여 주지 않음).
+    $("#skip").onclick = function () {
+      if (busy || !ready()) return; busy = true;
+      if (s.recordIds[s.index]) { s.index++; persist(); next(); return; }   // 돌아온 문제: 앞서 낸 답(또는 건너뜀)을 그대로 두고 다음으로
+      addRecord(s, p, null, "skipped", elapsed()); next();
+    };
+    // TEST: 이전 문제로 돌아가기. 답은 그대로 남아 있고(점선 표시), 다른 보기를 고를 때만 바뀐다.
     // 이미 계정에 올라간 답(또는 올리는 중)은 서버와 어긋나므로 바꾸지 않는다.
     if ($("#prev")) $("#prev").onclick = function () {
-      if (busy || !ready() || s.index <= 0 || !s.recordIds.length) return;
-      var id = s.recordIds[s.recordIds.length - 1], r = null;
-      state.records.some(function (x) { if (x.id === id) { r = x; return true; } return false; });
+      if (busy || !ready() || s.index <= 0) return;
+      var r = recById(s.recordIds[s.index - 1]);
       if (r && (r._s || (syncing && authUser))) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
-      busy = true;
-      state.records = state.records.filter(function (x) { return x.id !== id; });
-      dirty.records = dirty.records.filter(function (x) { return x.id !== id; });
-      idbDel("records", [id]); ownVer++;
-      s.recordIds.pop(); s.index--;
-      s.prevPick = r ? { i: s.index, a: r.userAnswer } : null;
-      persist(); next();
+      busy = true; s.index--; persist(); next();
     };
 
     if (s.mode === "RECALL") {
@@ -1176,10 +1233,10 @@
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
             (p.accepted.length > 1 ? '<div class="sub">이것도 정답: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
-            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : '입력한 답이 정답과 글자가 다릅니다.<br>뜻이 맞으면 맞음을 고르세요.') + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : '입력한 답이 정답과 다릅니다.<br>뜻이 맞으면 맞음을 고르세요.') + '</div>' : '') +
             '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
+              '<button class="btn" id="right">맞음 <span class="key">1</span></button>' +   // 왼쪽부터 1, 2
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
-              '<button class="btn" id="right">맞음 <span class="key">1</span></button>' +
             '</div>' +
           '</div>';
         var ms = elapsed();
@@ -1209,7 +1266,7 @@
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
         '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
-          var was = s.prevPick && s.prevPick.i === s.index && s.prevPick.a === c;   // 돌아왔을 때 앞서 고른 답 표시
+          var was = here && here.result !== "skipped" && here.userAnswer === c;   // 돌아왔을 때 앞서 고른 답 표시
           return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
         }).join("") + '</div>';
       var pick = function (i) {
@@ -1228,6 +1285,7 @@
         if (/^[1-4]$/.test(e.key)) { e.preventDefault(); pick(+e.key - 1); }
         else if (e.key === "Escape" || e.key === "s" || e.key === "S") { e.preventDefault(); $("#skip").click(); }   // 건너뛰기: 두 모드 모두 Esc (S도 됨)
         else if ((e.key === "ArrowLeft" || e.key === "Backspace") && $("#prev") && !$("#prev").disabled) { e.preventDefault(); $("#prev").click(); }
+        else if (e.key === "ArrowRight" && here) { e.preventDefault(); $("#skip").click(); }
       });
     }
   }
@@ -1260,14 +1318,14 @@
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
           '<div class="sub">이번에 푼 문제</div>' +
         '</div>' +
-        (toTest.length ? '<div class="totest"><p class="sub">RECALL은 연습이라 복습 상자가 올라가지 않습니다.<br>같은 단어를 TEST로 확인하세요.</p>' +
+        (toTest.length ? '<div class="totest"><p class="sub">RECALL은 연습이라 복습 상자가 올라가지 않습니다.<br>같은 ' + (isH ? '한자' : '단어') + '를 TEST로 확인하세요.</p>' +
           '<button class="btn solid" id="totest">TEST로 확인 · ' + toTest.length + '개</button></div>' : '') +
         '<div class="stats">' +
           '<div><div class="k">CORRECT' + info("CORRECT") + '</div><div class="v">' + sum.correct + ' <small>/ ' + sum.attempts + '</small></div></div>' +
           '<div><div class="k">SPEED' + info("SPEED") + '</div><div class="v">' + (sp.score == null ? '—' : sp.score) + '</div>' +
             (sum.mode !== "TEST" ? '<div class="stat-note">RECALL은 스스로 채점해서 속도 점수가 없습니다.</div>' :
             (sp.avgMs != null ? '<div class="stat-note">정답 평균 ' + (sp.avgMs / 1000).toFixed(1) + '초</div>' : '') +
-            '<div class="stat-note nw"><span>정답 1.5초↓ 100</span> · <span>10초↑ 0</span> · <span>오답 0</span></div>') + '</div>' +
+            '<div class="stat-note nw"><span>1.5초 안에 맞히면 100</span> · <span>10초 넘으면 0</span></div>') + '</div>' +
           '<div><div class="k">SKIPPED' + info("SKIPPED") + '</div><div class="v">' + sum.skipped + '</div></div>' +
         '</div>' +
         '<div class="lifetime-block">' +
@@ -1281,7 +1339,7 @@
           '<div class="r head"><span>QUESTION</span><span>ANSWER</span><span class="c3">YOURS</span></div>' +
           wrong.map(function (r) {
             return '<div class="r"><span class="' + (isH && r.dir === "F" ? "hanja" : "") + '">' + esc(r.prompt) + '</span><span class="' + (isH && r.dir === "R" ? "hanja" : "") + '">' + esc(r.answer) + '</span>' +
-              '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "미응답" : esc(r.userAnswer || "—")) + '</span></div>';
+              '<span class="c3 ' + (r.result === "wrong" ? "x" : "dim") + '">' + (r.result === "skipped" ? "건너뜀" : esc(r.userAnswer || "—")) + '</span></div>';
           }).join("") + '</div>' : '') +
         '<div class="btn-row result-actions">' + (function () {
           var retryB = wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">' + (function () {
@@ -1338,7 +1396,7 @@
   /* ── REVIEW view ─────────────────────────────────────── */
   function viewReview(subject, setId) {
     if (!SUBJECT[subject] || (setId && !SETS[setId])) { viewNotFound("없는 복습 주소입니다."); return; }
-    var ri = reviewInfo(subject, setId), key = reviewKey(subject, setId), act = state.active[key];
+    var ri = reviewInfo(subject, setId), key = reviewKey(subject, setId), act = state.active[key], noun = subject === "HNJ" ? "한자" : "단어";
     // 오늘 목표가 남았으면 그만큼(최대 REVIEW_MAX), 목표를 채웠으면 원할 때만 "더 하기"
     var more = !ri.left && ri.due.length > 0;
     var n = Math.min(ri.left || ri.due.length, REVIEW_MAX), isH = subject === "HNJ";
@@ -1352,17 +1410,17 @@
         '<h1 class="h1">REVIEW' + info("REVIEW") + '</h1>' +
         '<div class="rv-hero">' +
           (setId
-            ? '<div class="big-num">' + ri.due.length + '</div><div class="sub">이 세트에서 지금 복습할 단어</div>'
+            ? '<div class="big-num">' + ri.due.length + '</div><div class="sub">이 세트에서 지금 복습할 ' + noun + '</div>'
             : '<div class="big-num">' + (ri.left ? ri.left : ri.done ? '끝' : 0) + '</div>' +
-              '<div class="sub">' + (ri.left ? '오늘 남은 복습 (' + ri.goal + '개 중 ' + ri.done + '개 끝)' : ri.done ? '오늘 복습 ' + ri.done + '개를 모두 끝냈습니다.' : '오늘 복습할 단어') + '</div>' +
+              '<div class="sub">' + (ri.left ? '오늘 복습 ' + ri.done + ' / ' + ri.goal + ' 완료' : ri.done ? '오늘 복습 ' + ri.done + '개를 모두 끝냈습니다.' : '오늘 복습할 ' + noun) + '</div>' +
               (ri.goal ? '<div class="segs rv-segs">' + todaySegs(ri) + '</div>' : '') +
               (ri.recalled ? '<div class="sub rv-extra rv-rc">RECALL로 떠올려 본 ' + ri.recalled + '개는 TEST로 확인해야 상자가 올라갑니다.</div>' : '') +
-              (ri.extra > 0 ? '<div class="sub rv-extra">' + (ri.left ? '나머지 ' + ri.extra + '개는 내일부터 약한 단어 먼저 나옵니다.' : '밀린 ' + ri.extra + '개는 내일 약한 단어부터 나옵니다.<br>더 풀고 싶으면 아래에서 계속할 수 있습니다.') + '</div>' : '')) +
+              (ri.extra > 0 ? '<div class="sub rv-extra">' + (ri.left ? '나머지 ' + ri.extra + '개는 내일부터 약한 ' + noun + '부터 나옵니다.' : '밀린 ' + ri.extra + '개는 내일 약한 ' + noun + '부터 나옵니다.<br>더 풀고 싶으면 아래에서 계속할 수 있습니다.') + '</div>' : '')) +
         '</div>' +
         '<div class="kv">' +
-          '<div><div class="k">TOMORROW</div><div class="v">' + ri.tomorrow + '</div><div class="stat-note">내일 돌아올 단어</div></div>' +
-          '<div><div class="k">7 DAYS</div><div class="v">' + ri.week + '</div><div class="stat-note">7일 안에 돌아올 단어</div></div>' +
-          '<div><div class="k">IN REVIEW</div><div class="v">' + ri.seen + '</div><div class="stat-note">복습 중인 전체 단어</div></div>' +
+          '<div><div class="k">TOMORROW</div><div class="v">' + ri.tomorrow + '</div><div class="stat-note">내일 복습할 ' + noun + '</div></div>' +
+          '<div><div class="k">7 DAYS</div><div class="v">' + ri.week + '</div><div class="stat-note">7일 안에 복습할 ' + noun + '</div></div>' +
+          '<div><div class="k">IN REVIEW</div><div class="v">' + ri.seen + '</div><div class="stat-note">복습 중인 전체 ' + noun + '</div></div>' +
         '</div>' +
         (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + esc(progressOf(act).text) + '</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
@@ -1373,25 +1431,25 @@
           }).join("") + '</div>' +
           '<ul class="rv-rules">' +
             '<li>TEST에서 맞히면 오른쪽으로 한 칸 갑니다.</li>' +
-            '<li>틀리면 왼쪽으로 두 칸 가고, 내일 다시 나옵니다. 맨 왼쪽에서 틀리면 바로 다시 나옵니다.</li>' +
+            '<li>틀리면 왼쪽으로 두 칸 가고(1일 칸 아래로는 가지 않음), 내일 다시 나옵니다. 맨 왼쪽 바로 칸에서 틀리면 바로 다시 나옵니다.</li>' +
             '<li>RECALL은 맞혀도 움직이지 않습니다. TEST로 확인하세요.</li>' +
-            '<li>건너뛰면 그대로 두고, 오늘 목록 맨 뒤로 보냅니다.</li>' +
-            '<li>돌아올 날이 되기 전에 맞힌 것은 움직이지 않습니다.</li>' +
+            '<li>건너뛰면 상자는 그대로이고, 오늘 목록 맨 뒤로 갑니다. 건너뛴 ' + noun + '도 복습에 들어갑니다.</li>' +
+            '<li>복습일 전에 맞히면 상자는 그대로입니다.</li>' +
             '<li>하루 목표는 과목마다 TEST ' + REVIEW_DAILY + '개입니다.</li>' +
           '</ul>' +
         '</section>' +
         (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wordlist rv-words">' +
           ids.map(function (id) { var w = WORDS[id]; return '<button type="button" class="w" data-word="' + esc(id) + '" aria-label="' + esc(w.term) + ' 풀이 이력"><span class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</span><span class="mean">' + esc(w.meaning) + '</span></button>'; }).join("") + '</div></section>'
-          : '<div class="empty">' + (ri.seen ? '지금은 복습할 단어가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 단어가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 단어가 쌓입니다.') + '</div>') +
-        '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION' + info("DIRECTION") + '</span>' +
+          : '<div class="empty">' + (ri.seen ? '지금은 복습할 ' + noun + '가 없습니다.<br>' + (ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 ' + noun + '가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 ' + noun + '가 쌓입니다.') + '</div>') +
+        '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION' + info(subject === "HNJ" ? "DIRECTION_H" : "DIRECTION") + '</span>' +
           [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]].map(function (d) { return '<button class="chip' + (dirOf(subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div></div>' +
         '<div class="modes rv-modes">' +
-          '<button class="mode mode-start" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><div class="t">RECALL' + info("RECALL") + '</div><div class="d">떠올리고 스스로 채점</div></button>' +
-          '<button class="mode mode-start" data-rmode="TEST"' + (n ? '' : ' disabled') + '><div class="t">TEST' + info("TEST") + '</div><div class="d">보기 4개 · 다 풀고 채점</div></button>' +
+          '<div class="mcell mode-start"><button class="mode" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><div class="t">RECALL</div><div class="d">떠올리고 스스로 채점</div></button>' + info("RECALL", "corner") + '</div>' +
+          '<div class="mcell mode-start"><button class="mode" data-rmode="TEST"' + (n ? '' : ' disabled') + '><div class="t">TEST</div><div class="d">보기 4개 · 다 풀고 채점</div></button>' + info("TEST", "corner") + '</div>' +
         '</div>' +
         '<div class="startbar" role="group" aria-label="복습 시작">' +
-          '<button class="sb" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><b>RECALL ' + (more ? '더 하기' : '복습') + info("RECALL") + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
-          '<button class="sb solid" data-rmode="TEST"' + (n ? '' : ' disabled') + '><b>TEST ' + (more ? '더 하기' : '복습') + info("TEST") + '</b><span>' + (n ? n + '개' : '복습할 단어 없음') + '</span></button>' +
+          '<div class="sbcell"><button class="sb" data-rmode="RECALL"' + (n ? '' : ' disabled') + '><b>RECALL ' + (more ? '더 하기' : '복습') + '</b><span>' + (n ? n + '개' : '복습할 ' + noun + ' 없음') + '</span></button>' + info("RECALL", "corner") + '</div>' +
+          '<div class="sbcell"><button class="sb solid" data-rmode="TEST"' + (n ? '' : ' disabled') + '><b>TEST ' + (more ? '더 하기' : '복습') + '</b><span>' + (n ? n + '개' : '복습할 ' + noun + ' 없음') + '</span></button>' + info("TEST", "corner on-solid") + '</div>' +
         '</div>' +
       '</div>';
 
@@ -1587,7 +1645,7 @@
     if (step === "consent") return viewConsent();
     if (authUser && consentOk(authUser)) { location.hash = "#/account"; return; }
     var L = loginState, P = CFG.providers || {};
-    app.innerHTML = authHead("LOGIN", "로그인하지 않아도 모든 기능을 쓸 수 있습니다.<br>로그인하면 기록이 계정에 저장되고, 다른 기기에서도 이어서 볼 수 있습니다.") +
+    app.innerHTML = authHead("LOGIN", "로그인하지 않아도 문제 풀이와 기록은 모두 쓸 수 있습니다.<br>로그인하면 기록이 계정에 저장되고, 다른 기기에서도 이어서 볼 수 있습니다.") +
       '<section class="rec-sec">' + (P.email ? '<form id="f-login" class="auth-form" novalidate>' +
         '<label class="fld"><span>이메일</span><input type="email" id="l-email" autocomplete="email" inputmode="email" maxlength="254" value="' + esc(L.email) + '" required></label>' +
         '<label class="fld"><span>비밀번호</span><input type="password" id="l-pw" autocomplete="current-password" maxlength="72" required></label>' +
@@ -1596,7 +1654,7 @@
       '</form>' : '') +
       (P.google ? (P.email ? '<div class="or">또는</div>' : '') + '<div class="gsi-box" id="gsi-login"></div>' : '') +
       '</section>' +
-      '<p class="switch">처음인가요? <a href="#/register">REGISTER · 가입하기</a></p>' +
+      '<p class="switch">처음인가요? <a href="#/register">가입하기</a></p>' +
       (P.email ? '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' : '<p class="sub">계정은 구글 계정으로만 만들고 로그인합니다.</p>') + '</div>';
     mountGoogle($("#gsi-login"), false);   // 로그인 화면에서는 동의를 받지 않았으므로 기록하지 않는다. 새 계정이면 동의 화면으로 간다.
     var fl = $("#f-login");
@@ -1637,7 +1695,7 @@
       html += '<section class="rec-sec"><p class="eyebrow">나이 확인</p><div class="opts"><div class="row">' +
         '<button class="chip' + (R.age === "14+" ? ' on' : '') + '" data-age="14+">만 14세 이상</button>' +
         '<button class="chip' + (R.age === "u14" ? ' on' : '') + '" data-age="u14">만 14세 미만</button></div></div></section>';
-      if (R.age === "u14") { app.innerHTML = html + '<section class="rec-sec"><p>만 14세 미만은 보호자 동의 절차가 준비되면 가입할 수 있습니다.</p><a class="btn solid" href="#/problems">로그인 없이 공부하기</a></section></div>'; bindReg(); return; }
+      if (R.age === "u14") { app.innerHTML = html + '<section class="rec-sec"><p>지금은 만 14세 미만의 가입을 받지 않습니다.<br>가입하지 않아도 모든 문제를 풀 수 있고, 기록은 이 기기에 남습니다.</p><a class="btn solid" href="#/problems">로그인 없이 공부하기</a></section></div>'; bindReg(); return; }
       if (R.age !== "14+") { app.innerHTML = html + '</div>'; bindReg(); return; }
       html += '<section class="rec-sec"><label class="check"><input type="checkbox" id="terms"' + (R.terms ? ' checked' : '') + '><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다. (필수)</span></label></section>';
       ready = R.terms;
@@ -1651,7 +1709,7 @@
       '</form>' : '') +
       (P.google ? (P.email ? '<div class="or">또는</div>' : '') + (ready ? '<div class="gsi-box" id="gsi-signup"></div>' : '<button class="btn login-btn" disabled>구글로 계속하기</button>') : '') +
       '</section>' +
-      '<p class="switch">이미 계정이 있나요? <a href="#/login">LOGIN · 로그인</a></p>' +
+      '<p class="switch">이미 계정이 있나요? <a href="#/login">로그인</a></p>' +
       (REQUIRE_CONSENT ? '' : '<p class="sub">가입하면 <a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>이 적용됩니다.</p>') +
       '</div>';
     app.innerHTML = html;
@@ -1732,7 +1790,7 @@
       ask({ lines: ["회원 탈퇴할까요?"], note: "계정과 서버에 저장된 학습 기록이 모두 지워집니다.\n이 기기에 있는 이 계정 기록도 지웁니다.\n되돌릴 수 없습니다.", confirm: "탈퇴",
         onConfirm: function () {
           setTimeout(function () {
-            ask({ lines: ["정말 탈퇴할까요?"], note: "탈퇴하면 기록을 되살릴 수 없습니다.", confirm: "탈퇴하기",
+            ask({ lines: ["정말 탈퇴할까요?"], note: "탈퇴하면 기록을 되살릴 수 없습니다.", confirm: "탈퇴하기", danger: true,
               onConfirm: function () { deleteMyAccount(true); } });
           }, 0);
         } });
@@ -2013,7 +2071,7 @@
           '<div class="sub">누적 문제 풀이</div>' +
           '<div class="rec-sub">' +
             '<div><div class="k">TODAY</div><div class="v">+' + fmt(today) + '</div><div class="ko">오늘 푼 문제</div></div>' +
-            '<div><div class="k">DAYS</div><div class="v">' + fmt(L.days) + '<small> 일</small></div><div class="ko">공부한 날 (총)</div></div>' +
+            '<div><div class="k">DAYS</div><div class="v">' + fmt(L.days) + '<small>일</small></div><div class="ko">총 공부한 날</div></div>' +
             '<div><div class="k">BEST_DAY</div><div class="v">' + fmt(L.best) + '</div><div class="ko">하루 최다 풀이</div></div>' +
           '</div>' +
         '</div>' +
@@ -2028,7 +2086,7 @@
 
   /* 단어 하나의 풀이 이력 (기록 화면·복습 화면에서 단어를 누르면) */
   function openWordSheet(id) {
-    var rs = mine().r.filter(function (r) { return r.wordId === id && isAttempt(r); }), w = WORDS[id];
+    var pend = pendingTest(), rs = mine().r.filter(function (r) { return r.wordId === id && isAttempt(r) && !pend[r.id]; }), w = WORDS[id];   // 진행 중 TEST는 채점 전이라 뺌
     function termOf(id) {
       if (WORDS[id]) return WORDS[id].term;
       var r = rs[0];   // 데이터에서 사라진 단어도 스냅샷으로 복원
@@ -2040,7 +2098,7 @@
     var avg = correctMs.length ? correctMs.reduce(function (a, x) { return a + x; }, 0) / correctMs.length : null;
     var isH = /^HNJ/.test(id);
     openSheet(
-      '<p class="eyebrow mono-id" style="margin:0 0 8px">' + esc(id) + '</p>' +
+      '<p class="eyebrow" style="margin:0 0 8px">' + esc(WORD_SET[id] ? WORD_SET[id].id : (isH ? "HANJA" : "WORD")) + '</p>' +
       '<div class="wd-term ' + (isH ? "hanja" : "en") + '">' + esc(termOf(id)) + '</div>' +
       (w ? '<div class="sub">' + esc([w.meaning].concat(w.alt || []).join(" · ")) + '</div>' : '') +
       '<div class="wd-stats">' +
@@ -2052,7 +2110,7 @@
       '<div class="wd-dots" aria-label="정답 ' + recent.filter(function (r) { return r.result === "correct"; }).length + ', 오답 ' + recent.filter(function (r) { return r.result === "wrong"; }).length + '">' +
         recent.map(function (r) { return '<i class="' + (r.result === "correct" ? "o" : "x") + '" title="' + esc(r.mode) + ' · ' + new Date(r.at).toLocaleDateString("ko-KR") + '"></i>'; }).join("") + '</div>' +
       '<div class="legend" style="margin-top:8px"><span><i style="background:#fff"></i>정답</span><span><i style="background:transparent;border:1px solid #8a8a8a"></i>오답</span></div>' +
-      (last ? '<p class="sub" style="margin:12px 0 0">마지막 풀이: ' + new Date(last.at).toLocaleString("ko-KR") + '</p>' : '')
+      (last ? '<p class="sub" style="margin:12px 0 0">마지막 풀이: ' + new Date(last.at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" }) + '</p>' : '')
     );
   }
 
