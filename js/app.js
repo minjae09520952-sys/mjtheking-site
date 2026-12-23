@@ -1,5 +1,5 @@
-/* PLUS_ALPHA — P0 prototype
- * 로컬 저장(localStorage) 기반 개인용 버전.
+/* PLUS_ALPHA — 학습 엔진과 화면
+ * 기록은 이 기기(IndexedDB)에 저장하고, 로그인하면 계정(Supabase)과 맞춘다.
  * 규칙
  *  - ATTEMPTS        : 정답 또는 오답으로 판정된 제출 수 (미응답 제외)
  *  - SKIPPED         : 미응답(건너뛰기) 수. ATTEMPTS와 따로 센다.
@@ -51,21 +51,24 @@
   var SETS = Object.create(null); DATA.forEach(function (s) { SETS[s.id] = s; });
   var WORDS = Object.create(null), WORD_SET = Object.create(null); DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
 
+  // 진행 중 세션이 이어 풀 수 있는 모양인지. 자리(index)와 기록 목록은 여기서 바로잡는다
+  function okActive(x) {
+    if (!x || typeof x !== "object" || !RX.id.test(x.id) || ["RECALL", "TEST"].indexOf(x.mode) < 0 || !Array.isArray(x.queue) || !x.queue.length) return false;
+    if (!x.queue.every(function (p) { return p && typeof p.prompt === "string" && typeof p.answer === "string" && RX.wordId.test(p.wordId) && Array.isArray(p.accepted) && (x.mode !== "TEST" || Array.isArray(p.choices)); })) return false;
+    x.recordIds = Array.isArray(x.recordIds) ? x.recordIds.filter(function (id) { return RX.id.test(id); }) : [];
+    x.index = Math.max(0, Math.min(Math.floor(+x.index || 0), x.queue.length));
+    return true;
+  }
   function loadActive() {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
-    var a = load("active2", null);
-    if (a && typeof a === "object" && !Array.isArray(a)) {
-      // 진행 중 세션: 주인 키(guest 또는 계정 id) → { 세트 키 → 세션 }. 형식이 다르면 버린다.
-      var out = { guest: {} };
-      Object.keys(a).forEach(function (o) {
-        if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
-        var m = out[o] = {};
-        Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && x && typeof x === "object" && Array.isArray(x.queue) && RX.id.test(x.id) &&
-            ((+x.index || 0) > 0 || (Array.isArray(x.recordIds) && x.recordIds.length))) m[k] = x;   // 한 문제도 안 푼 세션은 버림
-        });
-      });
-      return out;
-    }
-    var old = load("active", {}); return { guest: old || {} };   // 예전 형식은 로그인 전 것으로 본다
+    var a = load("active2", null), out = { guest: {} };
+    if (!a || typeof a !== "object" || Array.isArray(a)) a = { guest: load("active", {}) };   // 예전 형식은 로그인 전 것으로 본다
+    // 주인 키(guest 또는 계정 id) → { 세트 키 → 세션 }. 형식이 다르면 버린다.
+    Object.keys(a).forEach(function (o) {
+      if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
+      var m = out[o] = {};
+      Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && okActive(x) && (x.index > 0 || x.recordIds.length)) m[k] = x; });   // 한 문제도 안 푼 세션은 버림
+    });
+    return out;
   }
   var state = {
     records: [],                        // 풀이 기록 (IndexedDB에서 불러옴)
@@ -96,17 +99,20 @@
   function markDirty(kind, obj) { if (IDB) dirty[kind].push(obj); }
   function idbOpen() {
     return new Promise(function (res) {
+      var done = false;
+      function end(db) { if (done) { if (db) db.close(); return; } done = true; res(db); }
+      setTimeout(function () { end(null); }, 5000);   // 드물게 브라우저가 대답하지 않아도 "불러오는 중"에서 멈추지 않게
       try {
-        if (!window.indexedDB) return res(null);
+        if (!window.indexedDB) return end(null);
         var rq = indexedDB.open("plus_alpha", 1);
         rq.onupgradeneeded = function () {
           var db = rq.result;
           if (!db.objectStoreNames.contains("records")) db.createObjectStore("records", { keyPath: "id" });
           if (!db.objectStoreNames.contains("sessions")) db.createObjectStore("sessions", { keyPath: "id" });
         };
-        rq.onsuccess = function () { res(rq.result); };
-        rq.onerror = rq.onblocked = function () { res(null); };
-      } catch (e) { res(null); }
+        rq.onsuccess = function () { end(rq.result); };
+        rq.onerror = rq.onblocked = function () { end(null); };
+      } catch (e) { end(null); }
     });
   }
   function idbAll(store) {
@@ -115,23 +121,41 @@
       rq.onsuccess = function () { res(rq.result || []); }; rq.onerror = function () { rej(rq.error); };
     });
   }
-  function flushIdb() {
-    if (!IDB) return Promise.resolve();
-    var jobs = ["records", "sessions"].map(function (k) {
-      if (!dirty[k].length) return Promise.resolve();
-      var items = dirty[k]; dirty[k] = [];
-      return new Promise(function (res) {
-        try {
-          var tx = IDB.transaction(k, "readwrite"), st = tx.objectStore(k);
-          items.forEach(function (o) { st.put(o); });
-          tx.oncomplete = function () { res(); };
-          tx.onerror = tx.onabort = function () { dirty[k] = items.concat(dirty[k]); storageWarn(); res(); };
-        } catch (e) { dirty[k] = items.concat(dirty[k]); storageWarn(); res(); }
-      });
+  // 쓰기 한 번. 끝까지 저장됐으면 true
+  function idbWrite(kind, work) {
+    return new Promise(function (res) {
+      try {
+        var tx = IDB.transaction(kind, "readwrite"); work(tx.objectStore(kind));
+        tx.oncomplete = function () { res(true); }; tx.onabort = function () { res(false); };
+      } catch (e) { res(false); }
     });
-    return Promise.all(jobs);
+  }
+  // 아이폰 사파리는 앱이 뒤에 있는 동안 저장소 연결을 끊는다. 쓰기에 실패하면 다시 열어 한 번 더 해 본다
+  var reopening = null;
+  function idbReopen() {
+    return reopening || (reopening = idbOpen().then(function (db) { reopening = null; if (db) IDB = db; return !!db; }));
+  }
+  function flushIdb(retried) {
+    if (!IDB) return Promise.resolve();
+    var failed = false;
+    return Promise.all(["records", "sessions"].map(function (k) {
+      if (!dirty[k].length) return null;
+      var items = dirty[k]; dirty[k] = [];
+      return idbWrite(k, function (st) { items.forEach(function (o) { st.put(o); }); }).then(function (ok) { if (!ok) { failed = true; dirty[k] = items.concat(dirty[k]); } });
+    })).then(function () {
+      if (!failed) return;
+      if (retried === true) { storageWarn(); return; }
+      return idbReopen().then(function (ok) { if (ok) return flushIdb(true); storageWarn(); });
+    });
+  }
+  function idbDel(kind, ids, retried) {
+    if (!IDB || !ids.length) return Promise.resolve();
+    return idbWrite(kind, function (st) { ids.forEach(function (k) { st.delete(k); }); }).then(function (ok) {
+      if (!ok && !retried) return idbReopen().then(function (re) { if (re) return idbDel(kind, ids, true); });
+    });
   }
   function byAt(a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; }
+  function byEnd(a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; }
   function initStorage() {
     return idbOpen().then(function (db) {
       if (!db) { state.records = cleanAll(load("records", []), cleanRecord); state.sessions = cleanAll(load("sessions", []), cleanSession); return; }
@@ -143,7 +167,7 @@
         if (lsR && lsR.length) { var h = Object.create(null); recs.forEach(function (x) { h[x.id] = 1; }); cleanAll(lsR, cleanRecord).forEach(function (x) { if (!h[x.id]) { recs.push(x); markDirty("records", x); } }); moved = true; }
         if (lsS && lsS.length) { var hs = Object.create(null); sess.forEach(function (x) { hs[x.id] = 1; }); cleanAll(lsS, cleanSession).forEach(function (x) { if (!hs[x.id]) { sess.push(x); markDirty("sessions", x); } }); moved = true; }
         recs.sort(byAt);
-        sess.sort(function (a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; });
+        sess.sort(byEnd);
         state.records = recs; state.sessions = sess;
         if (moved) return flushIdb().then(function () {
           if (!dirty.records.length && !dirty.sessions.length) { try { localStorage.removeItem(NS + "records"); localStorage.removeItem(NS + "sessions"); } catch (e) {} }
@@ -152,30 +176,37 @@
     }).catch(function () { IDB = null; state.records = cleanAll(load("records", []), cleanRecord); state.sessions = cleanAll(load("sessions", []), cleanSession); });
   }
   function persist() {
-    if (IDB) flushIdb(); else { save("records", state.records); save("sessions", state.sessions); }
+    if (IDB) flushIdb().then(bumpRev); else { save("records", state.records); save("sessions", state.sessions); }
     save("active2", state.activeAll);
     requestPersist();
   }
+  /* 저장이 끝날 때마다 새 표시(rev)를 남긴다. 다른 탭은 표시가 바뀌었을 때만 저장소를 다시 읽는다.
+   * 내가 아직 못 본 표시 위에 덮어쓸 때는 stale로 기억해 두고 다음 기회에 읽는다. */
+  var seenRev = load("rev", ""), stale = false;
+  function bumpRev() { if (load("rev", "") !== seenRev) stale = true; seenRev = uid("V"); save("rev", seenRev); }
   /* 다른 탭에서 푼 기록 반영: 이 탭으로 돌아오거나 다른 탭이 진행 상태를 바꾸면 저장소에서 다시 읽는다.
    * 푸는 중에는 건드리지 않는다. */
-  var reloading = false, reloadAt = 0;
+  var reloading = false, reloadAt = 0, reloadTimer = null;
   function reloadFromStore() {
-    if (!IDB || !storageReady || reloading || /^#\/play/.test(location.hash) || Date.now() - reloadAt < 800) return;
+    if (!IDB || !storageReady || /^#\/play/.test(location.hash)) return;
+    var rev = load("rev", "");
+    if (rev === seenRev && !stale) return;
+    clearTimeout(reloadTimer);
+    if (reloading || syncing || Date.now() - reloadAt < 800) { reloadTimer = setTimeout(reloadFromStore, 900); return; }   // 연달아 바뀌면 모아서 한 번에
     reloading = true; reloadAt = Date.now();
     flushIdb().then(function () { return Promise.all([idbAll("records"), idbAll("sessions")]); }).then(function (r) {
-      var recs = cleanAll(r[0], cleanRecord), sess = cleanAll(r[1], cleanSession), act = loadActive();
-      var same = recs.length === state.records.length && sess.length === state.sessions.length && JSON.stringify(act) === JSON.stringify(state.activeAll);
       reloading = false;
-      if (same || /^#\/play/.test(location.hash)) return;
-      recs.sort(byAt);
-      sess.sort(function (a, b) { var x = a.endedAt || a.startedAt || "", y = b.endedAt || b.startedAt || ""; return x < y ? -1 : x > y ? 1 : 0; });
-      state.records = recs; state.sessions = sess; state.activeAll = act; ownVer++;
-      if (!document.querySelector(".ask-backdrop")) { var y = window.scrollY; route(); window.scrollTo(0, y); }   // 열린 창이 있으면 다음 화면 이동 때 반영. 보던 위치는 그대로
-    }).catch(function () { reloading = false; });
+      // 그 사이 풀기·동기화를 시작했거나 아직 못 쓴 기록이 있으면 덮어쓰지 않고 다음 기회로 미룬다
+      if (/^#\/play/.test(location.hash) || syncing || dirty.records.length || dirty.sessions.length) return;
+      seenRev = rev; stale = false;
+      state.records = cleanAll(r[0], cleanRecord).sort(byAt); state.sessions = cleanAll(r[1], cleanSession).sort(byEnd);
+      state.activeAll = loadActive(); ownVer++;
+      if (!$(".ask-backdrop")) route();   // 열린 창이 있으면 다음 화면 이동 때 반영
+    }).catch(function () { reloading = false; idbReopen(); });
   }
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") reloadFromStore(); });
   window.addEventListener("focus", reloadFromStore);
-  window.addEventListener("storage", function (e) { if (e.key === NS + "active2") reloadFromStore(); });
+  window.addEventListener("storage", function (e) { if (e.key === NS + "rev") reloadFromStore(); });
   var persistAsked = false;
   function requestPersist() {             // 브라우저가 저장 공간을 임의로 비우지 않도록 요청
     if (persistAsked || !state.records.length) return; persistAsked = true;
@@ -216,11 +247,11 @@
     TEST: ["TEST", "보기 4개 중에서 고르는 시험입니다. 채점은 다 푼 뒤에 한꺼번에 합니다. TEST에서 맞혀야 복습 상자가 올라갑니다. 세트의 모든 문제에 답하면 DONE입니다."],
     REVIEW: ["REVIEW", "전에 풀었거나 건너뛴 문제 중 다시 볼 때가 된 것만 모아서 풉니다. 잊어버릴 때쯤 다시 나오도록 간격을 조절해서, 적게 풀어도 오래 기억하게 돕습니다."],
     BOXES: ["BOXES", "문제마다 상자가 있습니다. TEST에서 맞히면 오른쪽 상자로 옮겨져 1일, 3일, 7일, 14일, 30일 뒤처럼 점점 늦게 나옵니다. 틀리면 두 칸 왼쪽(가장 아래는 1일)으로 가서 내일 다시 나옵니다."],
-    STATUS: ["NEW · IN PROGRESS · DONE", "NEW는 아직 안 푼 세트, IN PROGRESS는 풀기 시작한 세트입니다. 세트의 모든 단어를 TEST에서 한 번씩 답하면 DONE이 됩니다. 틀려도 되지만, 건너뛴 문제는 세지 않습니다."],
+    STATUS: ["NEW · IN PROGRESS · DONE", "NEW는 아직 안 푼 세트, IN PROGRESS는 풀기 시작한 세트입니다. TEST를 끝까지 풀어 세트의 모든 문제에 답하면 DONE이 됩니다. 틀려도 되지만, 건너뛴 문제는 세지 않습니다."],
     DIRECTION: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. 예를 들어 \"영어 → 뜻\"은 영어를 보고 뜻을 맞히고, \"뜻 → 영어\"는 뜻을 보고 영어를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
     DIRECTION_H: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. \"한자 → 훈음\"은 한자를 보고 훈음을 맞히고, \"훈음 → 한자\"는 훈음을 보고 한자를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
-    LEVEL: ["LEVEL", "난이도입니다. 영어는 초급부터 고급까지, 한자는 한자능력검정시험 급수(8급부터 6급까지)를 따릅니다."],
-    ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 단어를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
+    LEVEL: ["LEVEL", "난이도입니다. 영어는 초급부터 고급까지, 한자는 한자능력검정시험 급수(8급부터 5급까지)를 따릅니다."],
+    ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 문제를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
     SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다."],
     CORRECT: ["CORRECT", "맞힌 문제 수 / 답한 문제 수입니다. 건너뛴 문제는 빼고 셉니다."],
     SPEED: ["SPEED", "TEST에서 얼마나 빨리 맞혔는지 보는 점수입니다. 1.5초 안에 맞히면 100점, 10초가 넘으면 0점이고, 그 사이는 빠를수록 높습니다. 틀린 문제는 0점이고, 답한 문제 전체의 평균을 냅니다."],
@@ -228,7 +259,7 @@
     TODAY: ["TODAY", "오늘 답한 문제 수입니다. 자정이 지나면 0부터 다시 셉니다. 아래 막대는 최근 7일 동안 날마다 푼 문제 수입니다."],
     LIFETIME: ["LIFETIME", "지금까지 답한 문제를 모두 더한 수입니다. 틀린 문제도 노력이라 함께 셉니다. 건너뛴 문제는 세지 않습니다."],
     PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 한 장에 약 650문제가 들어갑니다."],
-    SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다."]
+    SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다. 풀고 있는 TEST의 답은 다 푼 뒤에 올립니다."]
   };
   // i는 다른 버튼·링크 안에 넣지 않는다(버튼 안의 버튼). 카드·시작 바에서는 감싸는 칸 안에 형제로 두고 자리만 겹친다.
   function info(key, cls) {
@@ -322,19 +353,20 @@
   function cleanAll(list, fn) { var out = []; (Array.isArray(list) ? list : []).forEach(function (x) { var c = fn(x); if (c) out.push(c); }); return out; }
   function uid(prefix) { return prefix + "_" + Date.now().toString(36).toUpperCase() + "_" + Math.random().toString(36).slice(2, 7).toUpperCase(); }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function norm(s) { return String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
+  // 비교용으로 다듬기. NFKC: 한자 키로 입력하면 음에 따라 코드가 다른 글자(예: 樂 U+F914)가 나오므로 보통 글자로 맞춘다. "Ⅱ"와 "II"도 같게 본다.
+  function norm(s) { return String(s || "").normalize("NFKC").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
   // 괄호 풀이를 뺀 핵심 뜻: "눈(신체)" → "눈". 입력 답은 이것과 같아도 정답.
   function core(s) { return norm(String(s || "").replace(/\([^)]*\)/g, "")); }
   var SUBJECT = { ENG: { name: "ENGLISH", ko: "영단어" }, HNJ: { name: "HANJA", ko: "한자" } };
-  var LEVEL = { A: "초급", B: "중급", C: "고급", D: "확장", E: "확장" };
-  var LEVEL_HNJ = { A: "8급", B: "7급", C: "6급Ⅱ", D: "6급", E: "확장" };
+  var LEVEL = { A: "초급", B: "중급", C: "고급" };
+  var LEVEL_HNJ = { A: "8급", B: "7급", C: "6급Ⅱ", D: "6급", E: "5급Ⅱ", F: "5급" };
   function lvName(subject, l) { return (subject === "HNJ" ? LEVEL_HNJ : LEVEL)[l] || l; }
 
   var toastTimer;
   function toast(msg) {
     var t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
     t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2400);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, Math.max(2400, Math.min(7000, String(msg).length * 90)));   // 긴 글은 더 오래
   }
 
   /* 확인 창: lines = 한 줄에 한 문장. note = 보조 설명(\n으로 줄바꿈). */
@@ -437,7 +469,7 @@
   function paperBlock(where) {
     var P = paperData(), n = P.n, pages = P.pages, part = pages - P.full;
     var big = n === 0 ? "0장" : pages < 0.01 ? fmt(n) + "문제" : pages < 10 ? (Math.floor(pages * 100) / 100).toFixed(2) + "장" : (Math.floor(pages * 10) / 10).toFixed(1) + "장";
-    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : paperText(P, P.full);
+    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : !P.inPage ? '<span class="ph">앞 장을 다 채웠습니다. 다음 문제부터 이 장에 적힙니다.</span>' : paperText(P, P.full);
     var head = "PLUS_ALPHA · RECORD · PAGE " + (P.full + 1) + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
     var foot = n === 0 ? "한 장에 약 650문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 채우려면 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 남음";
     var paperSub = '푼 문제를 실제 글자 크기로 A4에 빽빽하게 적으면 이만큼입니다.';
@@ -453,10 +485,23 @@
         (can ? '<div class="a4-hint">눌러서 펼치기' + (P.full ? ' · 앞 ' + fmt(P.full) + '장까지' : '') + '</div>' : '') + '</div>' +
       '<div id="a4-more"></div>' + (can ? '<button type="button" class="a4-fab" data-fold hidden>접기</button>' : '') + '</section>';
   }
+  /* 접힌 종이: 글이 보이는 칸보다 길어지면 위로 밀어 올려, 방금 푼 문제(검은 띠)가 늘 보이게 한다.
+   * 줄 높이 단위로 밀어 글자가 반만 보이지 않게 한다. 글꼴이 늦게 바뀌거나 화면을 돌려도 다시 맞춘다. */
+  function settlePaper(sheet) {
+    var t = sheet && sheet.querySelector(".a4-text"), last = t && t.querySelector(".newest"); if (!t) return;
+    t.style.marginTop = "";
+    var rs = last ? last.getClientRects() : []; if (!rs.length || sheet.classList.contains("open")) return;   // 화면을 떠난 뒤 늦게 불려도 조용히
+    var box = t.getBoundingClientRect(), lh = parseFloat(getComputedStyle(t).lineHeight) || 13;
+    var over = rs[rs.length - 1].bottom - box.top - (sheet.querySelector(".a4-fade").offsetTop + 30 - t.offsetTop);   // 아래쪽 어두워지는 곳보다 위에
+    if (over > 0) t.style.marginTop = -Math.ceil(over / lh) * lh + "px";
+  }
+  var paperRO = window.ResizeObserver ? new ResizeObserver(function (es) { es.forEach(function (e) { settlePaper(e.target.parentNode); }); }) : null;
+  function watchPaper(sheet) { settlePaper(sheet); if (paperRO) { paperRO.disconnect(); paperRO.observe(sheet.querySelector(".a4-text")); } }
   /* RECORD에서 종이를 펼치고 접는다. 앞 장은 스크롤이 가까워질 때 한 장씩 붙인다. */
   function bindPaper() {
     var cur = $("#a4-cur"), more = $("#a4-more"), io = null;
     if (!cur || !cur.classList.contains("a4-tap")) return;
+    watchPaper(cur);
     var P = paperData(), next = P.full - 1;
     function sheetHtml(p) {
       return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · PAGE ' + (p + 1) + '<span>' + fmt(PAPER_PER_PAGE) + '문제 · 다 채움</span></div>' +
@@ -470,7 +515,7 @@
       if (io) io.observe(more.querySelector(".a4-sentinel"));
     }
     function open(scroll) {
-      paperOpen = true; $(".a4-fab").hidden = false; cur.classList.add("open"); cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-label", "A4 펼침");
+      paperOpen = true; $(".a4-fab").hidden = false; cur.classList.add("open"); cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-label", "A4 펼침"); settlePaper(cur);
       more.innerHTML = ""; next = P.full - 1;
       if ("IntersectionObserver" in window) {
         io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) addOne(); }); }, { rootMargin: "1200px 0px" });
@@ -480,7 +525,7 @@
     }
     function fold() {
       paperOpen = false; $(".a4-fab").hidden = true; if (io) { io.disconnect(); io = null; }
-      cur.classList.remove("open"); cur.setAttribute("aria-expanded", "false"); cur.setAttribute("aria-label", "A4 펼치기");
+      cur.classList.remove("open"); cur.setAttribute("aria-expanded", "false"); cur.setAttribute("aria-label", "A4 펼치기"); settlePaper(cur);
       more.innerHTML = "";
       var sec = $("#paper"); if (sec.getBoundingClientRect().top < 0) sec.scrollIntoView({ block: "start" });
     }
@@ -490,24 +535,26 @@
     if (paperOpen) open(paperOpen === "scroll");
   }
   var TOTAL_WORDS = { ENG: 0, HNJ: 0 }; DATA.forEach(function (s) { TOTAL_WORDS[s.subject] += s.words.length; });
+  // 세트별 집계. 기록이 바뀌지 않았으면(mine()이 같은 것을 돌려주면) 만들어 둔 표를 그대로 쓴다
+  var statOf = { M: null, by: null };
+  function statTable() {
+    var M = mine(); if (statOf.M === M) return statOf.by;
+    var by = Object.create(null), testSet = Object.create(null);
+    function row(id) { return by[id] || (by[id] = { attempts: 0, sessions: 0, words: Object.create(null) }); }
+    M.s.forEach(function (s) { row(s.setId).sessions++; if (s.mode === "TEST") testSet[s.id] = s.setId; });
+    M.r.forEach(function (r) { if (!isAttempt(r)) return; row(r.setId).attempts++; var k = testSet[r.sessionId]; if (k) row(k).words[r.wordId] = 1; });
+    statOf = { M: M, by: by }; return by;
+  }
   function setStats(setId) {
-    var M = mine();
-    var n = 0; M.r.forEach(function (r) { if (r.setId === setId && isAttempt(r)) n++; });
     // DONE  : 끝까지 마친 TEST(오답 다시 풀기 포함)에서 세트의 모든 단어에 답했음(건너뛰기는 답이 아님).
     //         예) TEST에서 3개 건너뜀 → 진행 중. 이어서 "오답 다시 풀기" TEST로 그 3개에 답하면 → DONE.
     // IN PROGRESS : 진행 중인 세션이 있거나, 풀어본 기록은 있지만 아직 DONE 조건이 안 됨
     // NEW   : 아무 기록 없음
-    var ss = M.s.filter(function (s) { return s.setId === setId; });
-    var done = false, set = SETS[setId], answered = Object.create(null), testN = 0;
-    var testIds = Object.create(null); ss.forEach(function (s) { if (s.mode === "TEST") testIds[s.id] = 1; });
-    if (set && Object.keys(testIds).length) {
-      M.r.forEach(function (r) { if (testIds[r.sessionId] && isAttempt(r)) answered[r.wordId] = 1; });
-      testN = set.words.filter(function (w) { return answered[w.id]; }).length;
-      done = testN === set.words.length;
-    }
-    var status = done ? "done" : (state.active[setId] || ss.length || n) ? "prog" : "new";
+    var t = statTable()[setId] || { attempts: 0, sessions: 0, words: Object.create(null) }, set = SETS[setId];
+    var testN = set ? set.words.filter(function (w) { return t.words[w.id]; }).length : 0;
+    var status = set && testN === set.words.length ? "done" : (state.active[setId] || t.sessions || t.attempts) ? "prog" : "new";
     // testWords/testN: DONE 조건(끝까지 마친 TEST에서 답함)을 채운 단어 — 목록 점과 세트 화면에 그대로 보여 준다
-    return { attempts: n, status: status, sessions: ss.length, testWords: answered, testN: testN };
+    return { attempts: t.attempts, status: status, sessions: t.sessions, testWords: t.words, testN: testN };
   }
   var STATUS_LABEL = { "new": "NEW", prog: "IN PROGRESS", done: "DONE" };
 
@@ -532,11 +579,14 @@
   /* ── REVIEW: 간격 반복 (Leitner 상자) ───────────────────
    * 단어마다 상자 0~5. 상자 번호가 곧 다음 복습까지의 간격.
    *   0: 바로 · 1: 1일 · 2: 3일 · 3: 7일 · 4: 14일 · 5: 30일
-   * 오답·미응답 → 상자 0 (바로 복습 대상)
-   * 정답 → 복습할 때가 된 상태에서 맞혔을 때만 한 칸 올라감.
+   * 날짜로 센다: "1일 뒤"는 24시간 뒤가 아니라 다음 날. 밤 9시에 푼 단어도 다음 날 낮에 나온다.
+   *   단, 자정 직전에 푼 것이 몇 분 만에 다시 나오지 않도록 최소 8시간은 띄운다.
+   * TEST 정답 → 복습할 때가 된 상태에서 맞혔을 때만 한 칸 올라감.
    *        때가 되기 전에 또 맞힌 것(벼락치기)은 올리지 않는다.
+   * 오답 → 두 칸 내려감(최소 1). 상자 0에서 틀리면 바로 다시. 건너뛰기 → 상자 그대로.
    * 상태는 저장하지 않고 풀이 기록에서 매번 다시 계산한다 → 백업·가져오기와 항상 일치. */
   var BOX_DAYS = [0, 1, 3, 7, 14, 30], DAY_MS = 86400000;
+  function dueAfter(t, days) { var d = new Date(t); return Math.max(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime(), t + 8 * 3600000); }
   function sameDay(a, b) { var x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); }
   /* 진행 중인(아직 끝나지 않은) TEST의 기록. TEST는 다 푼 뒤에 채점하므로, 끝나기 전에는
    * ○✕·복습 상자·단어 이력 어디에도 맞고 틀림이 드러나지 않게 이 기록들을 빼고 계산한다. */
@@ -557,14 +607,14 @@
         w.ans = t; w.rc = t;
       } else if (r.result === "correct") {
         w.ans = t;
-        if (t >= w.due) { w.box = Math.min(w.box + 1, 5); w.due = t + BOX_DAYS[w.box] * DAY_MS; }
+        if (t >= w.due) { w.box = Math.min(w.box + 1, 5); w.due = dueAfter(t, BOX_DAYS[w.box]); }
       } else if (r.result === "wrong") {
         // 틀림: 두 칸만 내린다(최소 1). 처음 단계(0)에서 틀리면 바로 다시.
         // 내려간 단어는 내일 다시 보고, 맞히면 거기서부터 다시 올라간다.
         w.ans = t;
         if (w.box === 0) w.due = t;
         else if (w.lapse && sameDay(w.lapse, t)) { /* 같은 날 이미 내려간 단어(예: RECALL에서 틀리고 바로 TEST에서 또 틀림)는 한 번만 내린다 */ }
-        else { w.box = Math.max(1, w.box - 2); w.due = t + DAY_MS; w.lapse = t; }
+        else { w.box = Math.max(1, w.box - 2); w.due = dueAfter(t, 1); w.lapse = t; }
       } else {
         // 건너뛰기: 단계는 그대로. 오늘 복습 목록에서는 맨 뒤로.
         w.skip = t;
@@ -576,21 +626,23 @@
   var REVIEW_DAILY = 30;   // 과목별 하루 복습 목표. 밀린 것은 다음 날 약한 것부터.
   function reviewInfo(subject, setId) {
     var st = reviewState(), now = Date.now(), due = [], boxes = [0, 0, 0, 0, 0, 0], tomorrow = 0, week = 0;
-    var endToday = new Date(); endToday.setHours(23, 59, 59, 999);
-    var startToday = endToday.getTime() + 1 - DAY_MS;
+    // 자정 기준. 날짜로 계산해야 서머타임이 있는 곳에서도 하루가 어긋나지 않는다
+    var D = new Date(), day = function (n) { return new Date(D.getFullYear(), D.getMonth(), D.getDate() + n).getTime(); };
+    var startToday = day(0), endTomorrow = day(2), endWeek = day(8);
     Object.keys(st).forEach(function (id) {
       var set = WORD_SET[id]; if (!set || set.subject !== subject || (setId && set.id !== setId)) return;
       var w = st[id]; boxes[w.box]++;
       if (w.due <= now) due.push({ id: id, due: w.due, box: w.box, skipped: w.skip >= startToday && w.skip > w.ans ? 1 : 0, recalled: w.rc >= startToday && w.rc >= w.due ? 1 : 0 });
-      else if (w.due <= endToday.getTime() + DAY_MS) tomorrow++;
-      if (w.due > now && w.due <= now + 7 * DAY_MS) week++;
+      else if (w.due < endTomorrow) tomorrow++;
+      if (w.due > now && w.due < endWeek) week++;
     });
     // 오늘 건너뛴 것은 맨 뒤, 오늘 RECALL로 떠올려 본 것은 맨 앞(바로 TEST로 확인하도록)
     due.sort(function (a, b) { return a.skipped - b.skipped || b.recalled - a.recalled || a.box - b.box || a.due - b.due; });
     // 오늘 목표: 과목 전체 복습은 하루 REVIEW_DAILY개까지. 세트별 복습은 목표 없이 그 세트에서 밀린 만큼.
-    var done = 0;
+    // 풀고 있는 TEST의 답은 끝난 뒤에 센다(남은 복습에도 아직 들어 있으므로 여기서 세면 두 번 셈)
+    var done = 0, pend = pendingTest();
     if (!setId) mine().r.forEach(function (r) {
-      if (r.source === "REVIEW" && r.mode === "TEST" && isAttempt(r) && Date.parse(r.at) >= startToday && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
+      if (r.source === "REVIEW" && r.mode === "TEST" && isAttempt(r) && !pend[r.id] && Date.parse(r.at) >= startToday && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
     });
     var goal = setId ? due.length : Math.min(REVIEW_DAILY, done + due.length);
     var left = setId ? due.length : Math.max(0, goal - done);
@@ -623,60 +675,44 @@
     }
     return p;
   }
-  // 오답 선택지: 같은 과목·같은 난이도 전체에서 뽑는다. 부족하면 같은 과목 전체.
-  /* 영단어 품사(오답 보기를 같은 품사에서 고르기 위함): 세트 제목에 품사가 있으면 그것, 없으면 뜻의 끝 모양으로 추정
-   * V 동사(…다) · A 형용사(…한, …은, …적인 등 꾸미는 꼴) · N 그 밖(명사) */
-  var POS = Object.create(null);
-  (function () {
-    var ADJ = /(한|운|른|은|는|의|된|쁜|픈|긴|센|란|있는|없는|적인|찬|난|진|인)$/;
-    DATA.forEach(function (s) {
-      if (s.subject !== "ENG") return;
-      var g = /형용사/.test(s.title) ? "A" : /동사·명사/.test(s.title) ? null : /동사/.test(s.title) ? "V" : /명사/.test(s.title) ? "N" : null;
-      s.words.forEach(function (w) {
-        var m = core(w.meaning) && String(w.meaning).replace(/\([^)]*\)/g, "").trim();
-        POS[w.id] = g || (/다$/.test(m) ? "V" : ADJ.test(m) ? "A" : "N");
-      });
-    });
-  })();
-  /* 한자 오답 고르기: 무작위로 고르면 훈이 전혀 다른 글자가 섞여 너무 쉽다. 헷갈리는 것부터 고른다.
-   *  - 모양이 비슷한 글자 (日·目·白, 書·晝·畫, 門·問·聞, 弟·第 …)
-   *  - 음이 같은 글자 (日 날 일 ↔ 一 한 일) · 훈이 같은 글자 (家·室·堂 집)
-   *  - 같은 갈래 (수, 방향, 자연, 계절, 가족, 몸, 색 …)
-   * 점수가 높은 것부터, 같은 점수끼리는 섞어서 매번 조금씩 다르게. */
-  var HJ_LOOK = ["日目白百自", "晝畫書", "明朝服有月", "木本林村", "樹植根校李朴", "大太天夫失", "人入八", "土上工王主",
-    "王主玉住注", "千十午年", "口石右名各合古同向", "子字孝孫學", "門間問聞開", "音意章童立", "靑淸", "同洞動重童",
-    "交校父文", "公共分", "方放旗族", "夕外多名夜", "小少", "水永", "言語話記計讀訓", "力九男功勇", "萬方",
-    "母每海", "東車果速", "西四", "二三工上", "生先主", "兄先光", "弟第", "老孝者", "平半", "用角", "里理野",
-    "弱強", "古苦", "京高", "由油白", "代式", "正定足", "今合會食", "食飮", "身自", "線綠級紙", "直植",
-    "部郡邑", "近遠運道速通", "秋科和利", "草花英苦藥萬", "雪電", "江漢海活消洋油注淸溫洞", "社神祖禮",
-    "住信使作便代例休", "美洋", "國園圖四區", "室家安定字", "才寸村", "死例", "席度庭", "發登", "成戰感",
-    "女始姓安", "頭題", "衣表", "地場堂在", "時昨明晝", "前後", "左右", "內肉", "出山", "川州"];
-  var HJ_KIND = ["一二三四五六七八九十百千萬", "東西南北中外上下左右前後內", "日月火水木金土山川江海天地風雪石林草花樹",
-    "春夏秋冬年時午夕夜朝晝今昨", "父母兄弟子女祖孫夫男人民王主者姓", "口手足目頭心面身體", "白靑黃綠色",
-    "大小長短多少高重強弱遠近", "校敎學文字書讀語話記答問習訓章題科", "家室堂門場園庭邑洞里村郡京國市",
-    "歌樂音圖畫"];
-  function hjIndex(list) { var m = Object.create(null); list.forEach(function (g, gi) { Array.from(g).forEach(function (c) { (m[c] || (m[c] = [])).push(gi); }); }); return m; }
-  var HJ_LOOK_I = hjIndex(HJ_LOOK), HJ_KIND_I = hjIndex(HJ_KIND);
+  /* ── 오답 보기 ──
+   * 영어: 같은 난이도·같은 품사(pos)에서 뽑는다. 한자: 헷갈리는 글자(PA_HANJA_GROUPS)부터 고른다.
+   * 두 과목 모두 정답이 둘이 되는 보기는 넣지 않는다:
+   *  - 허용 뜻이 겹치는 단어 (예: "해" → year / sun)
+   *  - 뜻이 가까워 둘 다 맞다고 볼 수 있는 단어 (PA_NEAR, 예: suggest / offer)
+   * 이 구역은 tools/check-problems.js 가 그대로 떼어 내 모든 단어로 돌려 본다. */
+  var POS = Object.create(null), MEANS = Object.create(null);
+  DATA.forEach(function (s) { s.words.forEach(function (w) {
+    POS[w.id] = w.pos || s.pos || null;
+    MEANS[w.id] = [w.meaning].concat(w.alt || []).map(core);
+  }); });
+  function sharesMeaning(a, b) { var x = MEANS[a.id], y = MEANS[b.id]; return x.some(function (m) { return y.indexOf(m) >= 0; }); }
+  var NEAR = Object.create(null);
+  (window.PA_NEAR || []).forEach(function (g) { g.forEach(function (x) { g.forEach(function (y) { if (x !== y) (NEAR[x] || (NEAR[x] = Object.create(null)))[y] = 1; }); }); });
+  function isNear(a, b) { return !!(NEAR[a.term] && NEAR[a.term][b.term]); }
+
+  // 한자 묶음: look 모양이 많이 닮음 · part 같은 부분을 가짐 · kind 뜻이 같은 갈래
+  function hjIndex(list) { var m = Object.create(null); (list || []).forEach(function (g, gi) { Array.from(g).forEach(function (c) { (m[c] || (m[c] = [])).push(gi); }); }); return m; }
+  var HG = window.PA_HANJA_GROUPS || {}, HJ_LOOK = hjIndex(HG.look), HJ_PART = hjIndex(HG.part), HJ_KIND = hjIndex(HG.kind);
   function hjShare(m, a, b) { var x = m[a], y = m[b]; return !!(x && y && x.some(function (g) { return y.indexOf(g) >= 0; })); }
   function hjEums(w) { var out = [w.eum]; (w.alt || []).forEach(function (a) { var t = String(a).split(" "); out.push(t[t.length - 1]); }); return out; }
-  var LV = { A: 0, B: 1, C: 2, D: 3 };
+  var LV = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 };
+  // 점수가 높은 것부터, 같은 점수끼리는 섞어서 매번 조금씩 다르게
   function hanjaDistractors(set, w, dir, answer) {
-    var wMeans = [w.meaning].concat(w.alt || []).map(core), wE = hjEums(w), seen = Object.create(null), cands = [];
+    var wE = hjEums(w), seen = Object.create(null), cands = [];
     seen[norm(answer)] = 1;
     DATA.forEach(function (s) {
       if (s.subject !== "HNJ") return;
       s.words.forEach(function (o) {
-        if (o.id === w.id) return;
-        var oMeans = [o.meaning].concat(o.alt || []).map(core);
-        if (oMeans.some(function (m) { return wMeans.indexOf(m) >= 0; })) return;   // 정답과 훈음이 겹치면 정답이 둘이 됨
+        if (o.id === w.id || sharesMeaning(o, w)) return;
         var v = dir === "F" ? o.meaning : o.term, k = norm(v);
         if (seen[k]) return; seen[k] = 1;
-        var look = hjShare(HJ_LOOK_I, w.term, o.term), kind = hjShare(HJ_KIND_I, w.term, o.term);
+        var look = hjShare(HJ_LOOK, w.term, o.term), part = !look && hjShare(HJ_PART, w.term, o.term), kind = hjShare(HJ_KIND, w.term, o.term);
         var sameEum = hjEums(o).some(function (e) { return wE.indexOf(e) >= 0; }), sameHun = o.hun === w.hun;
-        var d = Math.abs((LV[s.level] || 0) - (LV[set.level] || 0));
+        var d = Math.abs(LV[s.level] - LV[set.level]);
         // 한자 → 훈음: 음이나 훈이 같으면 정확히 알아야 고를 수 있다. 훈음 → 한자: 모양이 비슷한 글자가 가장 헷갈린다.
-        var sc = (dir === "F" ? (sameEum ? 4 : 0) + (sameHun ? 4 : 0) + (look ? 3 : 0)
-                              : (look ? 5 : 0) + (sameEum ? 3 : 0) + (sameHun ? 3 : 0)) +
+        var sc = (dir === "F" ? (sameEum ? 4 : 0) + (sameHun ? 4 : 0) + (look ? 3 : part ? 1.5 : 0)
+                              : (look ? 5 : part ? 3 : 0) + (sameEum ? 3 : 0) + (sameHun ? 3 : 0)) +
                  (kind ? 2 : 0) + (d === 0 ? 1 : d === 1 ? 0.5 : 0) + Math.random() * 1.5;
         cands.push({ v: v, sc: sc });
       });
@@ -686,31 +722,24 @@
   }
   function distractors(set, w, dir, answer) {
     if (set.subject === "HNJ") return hanjaDistractors(set, w, dir, answer);
-    var wMeans = [w.meaning].concat(w.alt || []).map(core);
     var pos = POS[w.id];
-    function samePos(o) { return !pos || POS[o.id] === pos; }
-    function collect(filter, wordOk) {
-      var seen = {}; seen[norm(answer)] = 1; var out = [];
+    function collect(lvOk, posOk) {
+      var seen = Object.create(null), out = []; seen[norm(answer)] = 1;
       DATA.forEach(function (s) {
-        if (!filter(s)) return;
+        if (s.subject !== set.subject || (lvOk && s.level !== set.level)) return;
         s.words.forEach(function (o) {
-          if (o.id === w.id || (wordOk && !wordOk(o))) return;
-          var oMeans = [o.meaning].concat(o.alt || []).map(core);
-          // 정답과 뜻이 겹치는 단어는 오답으로 쓰지 않는다 (예: "해" → year / sun 둘 다 정답이 되어버림)
-          if (oMeans.some(function (m) { return wMeans.indexOf(m) >= 0; })) return;
+          if (o.id === w.id || (posOk && POS[o.id] !== pos) || sharesMeaning(o, w) || isNear(o, w)) return;
           var v = dir === "F" ? o.meaning : o.term, k = norm(v);
           if (!seen[k]) { seen[k] = 1; out.push(v); }
         });
       });
       return out;
     }
-    // 같은 난이도·같은 품사 → 같은 과목·같은 품사 → 같은 난이도 → 같은 과목 순으로, 3개가 모일 때까지 넓힌다
-    var sameLv = function (s) { return s.subject === set.subject && s.level === set.level; };
-    var sameSub = function (s) { return s.subject === set.subject; };
-    var pool = collect(sameLv, samePos);
-    if (pool.length < 3) pool = collect(sameSub, samePos);
-    if (pool.length < 3) pool = collect(sameLv);
-    if (pool.length < 3) pool = collect(sameSub);
+    // 같은 난이도·같은 품사 → 같은 품사 → 같은 난이도 → 같은 과목 순으로, 3개가 모일 때까지 넓힌다
+    var pool = collect(true, true);
+    if (pool.length < 3) pool = collect(false, true);
+    if (pool.length < 3) pool = collect(true, false);
+    if (pool.length < 3) pool = collect(false, false);
     return shuffle(pool).slice(0, 3);
   }
   function buildQueue(set, opts) {
@@ -733,13 +762,22 @@
 
   /* ── Router ──────────────────────────────────────────── */
   var app = $("#app");
-  // 새 화면은 맨 위에서: 진행 중인 부드러운 스크롤(STUDY 펼치기 등)이 남아 있어도 끊고 올린다
-  function toTop() {
-    try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); } catch (e) {}
-    window.scrollTo(0, 0);
+  // 진행 중인 부드러운 스크롤(STUDY 펼치기 등)이 남아 있어도 끊고 그 자리로 옮긴다
+  function jump(y) {
+    try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch (e) {}
+    window.scrollTo(0, y);
   }
+  /* 스크롤 자리: 새로 들어온 화면은 맨 위, 뒤로 가기로 돌아온 화면은 보던 자리, 같은 화면을 다시 그릴 때(동기화 등)는 그대로.
+   * 방문 기록의 칸마다 이름표(paKey)를 붙여 구별한다. */
+  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null;
+  try { history.scrollRestoration = "manual"; } catch (e) {}
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
+    var keepY = window.scrollY, was = visitKey, key = history.state && history.state.paKey;
+    if (was) scrollAt[was] = keepY;
+    if (!key) { key = Date.now().toString(36) + "-" + (++visitN); try { history.replaceState({ paKey: key }, ""); } catch (e) {} }
+    visitKey = key;
+    if (key !== was) studyOpen = null;
     var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
     if (h[0] !== "record") paperOpen = false;
@@ -760,7 +798,9 @@
       case "": viewHome(); break;
       default: viewNotFound("없는 주소입니다.");
     }
-    toTop();
+    // 돌아온 화면이 그때보다 짧아졌으면(펼친 목록이 접힌 경우 등) 맨 위부터
+    var back = scrollAt[key];
+    jump(key === was ? keepY : back && back <= document.documentElement.scrollHeight - window.innerHeight + 2 ? back : 0);
     // 화면이 스스로 포커스를 둔 곳(예: RECALL 입력칸)이 있으면 빼앗지 않는다
     var ae = document.activeElement;
     if (!ae || ae === document.body || !app.contains(ae) || !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(ae.tagName)) app.focus({ preventScroll: true });
@@ -811,7 +851,7 @@
           '<p class="slogan">노력을 보이게.</p>' +
           // 처음 온 사람: 0이 가득한 숫자보다 시작할 곳을 먼저
           (L.attempts ? '' : '<div class="first-cta"><a class="btn solid" href="#/set/ENG_A_0001">첫 세트 시작 · ENG_A_0001</a><a class="btn" href="#/problems">세트 고르기</a>' +
-            '<p class="sub">영단어 570개 · 한자 300자. 푼 문제는 모두 기록되고 A4에 쌓입니다.</p></div>') +
+            '<p class="sub">영단어 ' + fmt(TOTAL_WORDS.ENG) + '개 · 한자 ' + fmt(TOTAL_WORDS.HNJ) + '자. 푼 문제는 모두 기록되고 A4에 쌓입니다.</p></div>') +
         '</section>' +
         '<section class="lifetime" aria-label="오늘과 누적 기록">' +
           '<div class="life-two">' +
@@ -827,6 +867,7 @@
           '<li><a href="' + (authUser ? '#/account' : '#/login') + '"><span class="n">03</span><span class="t">' + (authUser ? 'ACCOUNT' : 'LOGIN / REGISTER') + '</span><span class="d">' + (authUser ? '계정 · 동기화' : '기록 동기화 · 선택') + '</span></a></li>' +
         '</ul>' +
       '</div>';
+    watchPaper($("#home-paper .a4-live"));
     $("#home-paper").onclick = function () { paperOpen = "scroll"; };
   }
 
@@ -838,7 +879,7 @@
       return '<a class="subject" href="#/problems/' + code.toLowerCase() + '">' +
         '<div class="code">' + code + '</div>' +
         '<div class="name">' + SUBJECT[code].name + '</div>' +
-        '<div class="sub">' + SUBJECT[code].ko + ' ' + sets.length + '세트 · ' + words + '개</div>' +
+        '<div class="sub">' + SUBJECT[code].ko + ' ' + fmt(sets.length) + '세트 · ' + fmt(words) + (code === "HNJ" ? '자' : '개') + '</div>' +
         (function () { var ri = reviewInfo(code); return ri.left ? '<div class="due-line">오늘 복습 ' + ri.left + '개</div>' : ri.done ? '<div class="due-line off">오늘 복습 끝</div>' : ''; })() + '</a>';
     }
     app.innerHTML =
@@ -866,7 +907,7 @@
           '<span><span class="k">REVIEW · TODAY</span><b>' + (ri.left ? '오늘 복습 ' + ri.done + ' / ' + ri.goal : ri.done ? '오늘 복습 끝 · ' + ri.done + '개' : '지금 복습할 ' + (code === "HNJ" ? '한자' : '단어') + ' 없음') + '</b>' +
           (ri.goal ? '<span class="segs mini">' + todaySegs(ri) + '</span>' : '') + '</span><span class="arrow" aria-hidden="true">→</span></a>'; })() +
         '<div class="toolbar">' +
-          '<input class="search" type="search" placeholder="세트 ID, 제목, 단어로 검색" aria-label="검색" value="' + esc(f.q) + '">' +
+          '<input class="search" type="search" placeholder="' + (code === "HNJ" ? '한자, 훈음, 세트 ID로 검색' : '단어, 뜻, 세트 ID로 검색') + '" aria-label="검색" value="' + esc(f.q) + '">' +
           '<div class="opts filters-opts">' +
             '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL' + info("LEVEL") + '</span>' +
               ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + lvName(code, l)) + '</button>'; }).join("") + '</div>' +
@@ -923,8 +964,13 @@
     }
     draw();
     $(".search").addEventListener("input", function (e) { f.q = e.target.value; draw(); });
-    app.querySelectorAll("[data-level]").forEach(function (b) { b.onclick = function () { f.level = b.dataset.level; viewSetList(code); }; });
-    app.querySelectorAll("[data-status]").forEach(function (b) { b.onclick = function () { f.status = b.dataset.status; viewSetList(code); }; });
+    ["level", "status"].forEach(function (k) {
+      var chips = app.querySelectorAll("[data-" + k + "]");
+      chips.forEach(function (b) { b.onclick = function () {
+        f[k] = b.dataset[k]; draw();
+        chips.forEach(function (x) { x.classList.toggle("on", x === b); });
+      }; });
+    });
   }
 
   /* ── SET detail ──────────────────────────────────────── */
@@ -985,6 +1031,7 @@
         '<p class="sub dim" style="margin-top:32px">출처: ' + esc(set.source) + ' · v' + set.version + '</p>' +
       '</div>';
 
+    if (studyOpen === id) drawStudy(set, true);
     // 방향·순서를 바꿔도 화면을 다시 그리지 않는다 (펼친 STUDY 목록과 스크롤 위치 유지)
     app.querySelectorAll("[data-dir]").forEach(function (b) { b.onclick = function () {
       setDir(set.subject, b.dataset.dir);
@@ -1016,12 +1063,12 @@
       $("#discard").onclick = function () { askDiscard(act, function () { delete state.active[id]; persist(); viewSet(id); }); };
     }
   }
-  function drawStudy(set) {
-    var isH = set.subject === "HNJ";
+  function drawStudy(set, still) {   // still: 이미 펼쳐 둔 목록을 다시 그릴 때(스크롤하지 않음)
+    var isH = set.subject === "HNJ"; studyOpen = set.id;
     $("#study").innerHTML = '<hr><p class="eyebrow">STUDY</p><div class="wordlist">' + set.words.map(function (w) {
       return '<div class="w"><div class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</div><div class="mean">' + esc(w.meaning) + (w.alt ? ' <span class="dim">· ' + esc(w.alt.join(" · ")) + '</span>' : '') + '</div></div>';
     }).join("") + '</div>';
-    $("#study").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    if (!still) $("#study").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
   // 진행 중 세션이 어디까지 왔는지: 답한 수·건너뛴 수를 나눠서
@@ -1094,16 +1141,18 @@
     var oldId = s.recordIds[s.index];
     if (oldId) {   // 이전으로 돌아와 새로 답함: 앞 답을 지우고 이 답으로 바꾼다
       var old = recById(oldId);
-      if (old && (old._s || (syncing && authUser))) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); s.index++; persist(); return; }
+      if (old && locked(old)) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); s.index++; persist(); return; }
       state.records = state.records.filter(function (x) { return x.id !== oldId; });
       dirty.records = dirty.records.filter(function (x) { return x.id !== oldId; });
       idbDel("records", [oldId]); ownVer++;
-      s.recordIds[s.index] = r.id;
-    } else s.recordIds.push(r.id);
+    }
+    s.recordIds[s.index] = r.id;
     state.records.push(r); markDirty("records", r);
     s.index++; persist();
   }
 
+  var sending = Object.create(null);   // 지금 계정에 올리고 있는 기록
+  function locked(r) { return !!(r._s || sending[r.id]); }   // 계정에 올라갔거나 지금 올리는 중인 기록은 바꾸지 않는다
   function recById(id) { var f = null; state.records.some(function (x) { if (x.id === id) { f = x; return true; } return false; }); return f; }
   function finishSession(s) {
     var recs = state.records.filter(function (r) { return r.sessionId === s.id; });
@@ -1128,7 +1177,8 @@
   var inKey = false;
   function setKeys(fn) {
     if (keyHandler) document.removeEventListener("keydown", keyHandler);
-    keyHandler = fn ? function (e) { inKey = true; try { fn(e); } finally { inKey = false; } } : null;
+    // Ctrl·Alt·Cmd와 함께 누른 키는 브라우저 단축키(탭 이동, 뒤로 가기, 저장)이므로 건드리지 않는다
+    keyHandler = fn ? function (e) { if (e.ctrlKey || e.metaKey || e.altKey) return; inKey = true; try { fn(e); } finally { inKey = false; } } : null;
     if (keyHandler) document.addEventListener("keydown", keyHandler);
   }
   window.addEventListener("hashchange", function () { if (!/^#\/play/.test(location.hash)) setKeys(null); });
@@ -1189,7 +1239,7 @@
     if ($("#prev")) $("#prev").onclick = function () {
       if (busy || !ready() || s.index <= 0) return;
       var r = recById(s.recordIds[s.index - 1]);
-      if (r && (r._s || (syncing && authUser))) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
+      if (r && locked(r)) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
       busy = true; s.index--; persist(); next();
     };
 
@@ -1474,7 +1524,7 @@
    * 동의 기록은 사용자 메타데이터(age_14plus, terms_agreed_at)에 남긴다. */
   var CFG = window.PA_CONFIG || {};
   var sb = null, authUser = null, authReady = false;
-  var TERMS_VERSION = "2026-12-16";
+  var TERMS_VERSION = "2026-12-24";   // 이용약관·개인정보처리방침 시행일. 정책을 고치면 함께 바꾼다
   try {
     if (window.supabase && CFG.supabaseUrl && CFG.supabaseKey) {
       sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
@@ -1762,7 +1812,7 @@
     };
     $("#c-no").onclick = function () {
       // 동의를 받을 수 없으므로 방금 만들어진 계정을 지우고 나간다 (이메일 등 계정 정보를 남기지 않음)
-      deleteMyAccount(false).then(function () { loginState.age = "u14"; go("#/login", true); });
+      deleteMyAccount(false).then(function () { regState.age = "u14"; go("#/register", true); });
     };
   }
 
@@ -1787,7 +1837,7 @@
       '</div>';
     drawSyncBox();
     $("#delete-account").onclick = function () {
-      ask({ lines: ["회원 탈퇴할까요?"], note: "계정과 서버에 저장된 학습 기록이 모두 지워집니다.\n이 기기에 있는 이 계정 기록도 지웁니다.\n되돌릴 수 없습니다.", confirm: "탈퇴",
+      ask({ lines: ["회원 탈퇴할까요?"], note: "계정과 서버에 저장된 학습 기록이 모두 지워집니다.\n이 기기에 있는 이 계정 기록도 지웁니다.\n되돌릴 수 없습니다.", confirm: "탈퇴", danger: true,
         onConfirm: function () {
           setTimeout(function () {
             ask({ lines: ["정말 탈퇴할까요?"], note: "탈퇴하면 기록을 되살릴 수 없습니다.", confirm: "탈퇴하기", danger: true,
@@ -1799,8 +1849,10 @@
       ask({ lines: ["로그아웃할까요?"], note: "함께 쓰는 기기에서 다른 사람이 보지 못하도록\n이 기기에서는 이 계정의 기록을 지웁니다.\n기록은 서버에 있어서 다시 로그인하면 돌아옵니다.", confirm: "로그아웃",
         onConfirm: function () {
           var id = authUser.id;
-          syncNow().then(function () { return forgetAccountHere(id); }).then(function (left) {
-            return sb.auth.signOut().then(function () {
+          // 돌고 있는 동기화가 있으면 끝난 뒤에, 풀고 있던 TEST의 답까지 모두 올리고 지운다
+          (syncRun || Promise.resolve()).then(function () { return syncNow(true); }).then(function () { return forgetAccountHere(id); }).then(function (left) {
+            // local: 이 기기만 로그아웃한다(다른 기기의 로그인은 그대로). 인터넷이 끊겨 있어도 이 기기의 로그인 정보는 지워진다
+            return sb.auth.signOut({ scope: "local" }).catch(function () {}).then(function () {
               authUser = null; navAuth();
               toast(left ? "로그아웃했습니다.\n아직 서버에 못 보낸 기록 " + fmt(left) + "개는 이 기기에 남겨 두었습니다.\n다시 로그인하면 올라갑니다." : "로그아웃했습니다.");
               go("#/", true);
@@ -1812,16 +1864,6 @@
 
   /* 로그아웃할 때: 서버에 올라간 이 계정 기록만 이 기기에서 지운다. 못 보낸 기록과 진행 중 세션은 남긴다.
    * 다음 로그인 때 처음부터 다시 받도록 이 계정의 동기화 표시도 지운다. 돌려주는 값 = 남긴(못 보낸) 기록 수 */
-  function idbDel(kind, ids) {
-    if (!IDB || !ids.length) return Promise.resolve();
-    return new Promise(function (res) {
-      try {
-        var tx = IDB.transaction(kind, "readwrite"), st = tx.objectStore(kind);
-        ids.forEach(function (k) { st.delete(k); });
-        tx.oncomplete = tx.onerror = tx.onabort = function () { res(); };
-      } catch (e) { res(); }
-    });
-  }
   function forgetAccountHere(id) {
     function gone(x) { return x.uid === id && x._s === 1; }
     var goneR = state.records.filter(gone).map(function (x) { return x.id; });
@@ -1834,14 +1876,14 @@
     ownVer++;
     var left = state.records.filter(function (x) { return x.uid === id; }).length;
     return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
-      .then(function () { if (!IDB) persist(); return left; });
+      .then(function () { if (IDB) bumpRev(); else persist(); return left; });
   }
 
   /* 회원 탈퇴: 서버 함수 delete_my_account (supabase/schema.sql 8번)로 본인 계정을 지운다.
    * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. */
   function deleteMyAccount(loud) {
     var id = authUser && authUser.id; if (!id || !sb) return Promise.resolve();
-    return sb.rpc("delete_my_account").then(function (r) {
+    return (syncRun || Promise.resolve()).then(function () { return sb.rpc("delete_my_account"); }).then(function (r) {   // 돌고 있는 동기화가 끝난 뒤에
       if (r.error) throw r.error;
       var goneR = state.records.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
       var goneS = state.sessions.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
@@ -1870,10 +1912,17 @@
    *  - 올리기: uid가 내 계정이고 아직 안 올린(_s 없음) 기록 → upsert(중복 무시)
    *  - 받기: 마지막으로 받은 시각 이후 서버에 생긴 기록 → 로컬에 없는 것만 추가
    * 로그인하지 않고 쌓은 기록(uid 없음)은 로그인할 때 계정에 넣을지 먼저 묻는다. */
-  var SYNC_BATCH = 500, syncing = false, syncTimer = null;
+  var SYNC_BATCH = 500, syncing = false, syncRun = null, syncAgain = false, syncTimer = null;   // syncRun: 돌고 있는 동기화(Promise) · syncAgain: 끝나면 한 번 더
   var sync = { status: "idle", msg: "", at: null };
-  function syncMeta() { var all = load("sync", {}); return all[authUser.id] || {}; }
-  function saveSyncMeta(m) { var all = load("sync", {}); all[authUser.id] = m; save("sync", all); }
+  function syncMeta(id) { var all = load("sync", {}); return all[id] || {}; }
+  function saveSyncMeta(id, m) { var all = load("sync", {}); all[id] = m; save("sync", all); }
+  /* 풀고 있는 TEST의 답: 끝낸 뒤에 올린다. 그 전에는 이전으로 돌아가 답을 바꿀 수 있고, 채점 결과가 다른 기기에 먼저 보이면 안 된다.
+   * 하루 넘게 멈춰 있는 TEST는 기다리지 않고 올린다. */
+  function heldRecords() {
+    var m = Object.create(null), a = state.active;
+    Object.keys(a).forEach(function (k) { var x = a[k]; if (x && x.mode === "TEST" && Date.now() - Date.parse(x.startedAt) < DAY_MS) x.recordIds.forEach(function (id) { m[id] = 1; }); });
+    return m;
+  }
   function scheduleSync(ms) { if (!sb || !authUser || !consentOk(authUser)) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms || 2000); }
   function guestRecords() { return state.records.filter(function (r) { return !r.uid; }); }
   // 화면에 보이는 숫자는 RECORD와 같은 기준(정답·오답 제출 수). 건너뛴 기록은 따로 센다.
@@ -1886,7 +1935,7 @@
 
   function claimThenSync() {
     if (!sb || !authUser || !consentOk(authUser)) return;
-    var g = guestRecords(), meta = syncMeta();
+    var id = authUser.id, g = guestRecords(), meta = syncMeta(id);
     // 로그인 전 기록이 새로 생겼을 때만 다시 묻는다
     if (!g.length || (meta.guestAskedN || 0) >= g.length) return syncNow();
     var gl = guestLine(g);
@@ -1896,7 +1945,7 @@
       cancel: "저장 안 함", confirm: "계정에 저장",
       onConfirm: function () { claimGuest(); }
     });
-    meta.guestAskedN = g.length; saveSyncMeta(meta);
+    meta.guestAskedN = g.length; saveSyncMeta(id, meta);
     setTimeout(syncNow, 0);
   }
   function claimGuest() {
@@ -1907,7 +1956,7 @@
     var ga = state.activeAll.guest || {}, ma = state.activeAll[id] || (state.activeAll[id] = {});
     Object.keys(ga).forEach(function (k) { if (!ma[k]) ma[k] = ga[k]; }); state.activeAll.guest = {};
     ownVer++;
-    var mt = syncMeta(); mt.guestAskedN = 0; saveSyncMeta(mt);   // 옮겼으니 다음에 새로 생긴 로그인 전 기록은 다시 묻는다
+    var mt = syncMeta(id); mt.guestAskedN = 0; saveSyncMeta(id, mt);   // 옮겼으니 다음에 새로 생긴 로그인 전 기록은 다시 묻는다
     persist(); syncNow();
   }
 
@@ -1929,14 +1978,15 @@
     if (bytes(d) >= 1900) d.choices = null;
     return d;
   }
-  function push(table, rows) {
+  function push(uid, table, rows) {
     var i = 0;
     function next() {
       if (i >= rows.length) return Promise.resolve();
+      if (!authUser || authUser.id !== uid) throw new Error("로그아웃했습니다.");
       var part = rows.slice(i, i + SYNC_BATCH); i += SYNC_BATCH;
       return sb.from(table).upsert(part.map(function (x) {
         var d = fitRow(Object.assign({}, x)); delete d._s;
-        return { user_id: authUser.id, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
+        return { user_id: uid, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
       }), { onConflict: "user_id,id", ignoreDuplicates: true }).then(function (r) {
         if (r.error) throw r.error;
         var kind = table === "pa_records" ? "records" : "sessions";
@@ -1960,18 +2010,21 @@
     }
     return page();
   }
-  function syncNow() {
-    if (!sb || !authUser || syncing || !consentOk(authUser)) return Promise.resolve();
-    syncing = true; sync.status = "busy"; sync.msg = ""; drawSyncBox();
-    var uid = authUser.id, meta = syncMeta();
-    var upR = state.records.filter(function (r) { return r.uid === uid && !r._s; });
+  function syncNow(all) {   // all === true: 풀고 있는 TEST의 답까지 (로그아웃할 때)
+    if (!sb || !authUser || !consentOk(authUser)) return Promise.resolve();
+    if (syncing) { syncAgain = true; return syncRun; }   // 그 사이 생긴 기록이 빠지지 않게, 끝나면 한 번 더 돈다
+    syncing = true; syncAgain = false; sync.status = "busy"; sync.msg = ""; drawSyncBox();
+    var uid = authUser.id, meta = syncMeta(uid), held = all === true ? {} : heldRecords();
+    var upR = state.records.filter(function (r) { return r.uid === uid && !r._s && !held[r.id]; });
     var upS = state.sessions.filter(function (x) { return x.uid === uid && !x._s; });
+    upR.forEach(function (r) { sending[r.id] = 1; });
     // 서버 시계 기준 최근 받은 시각에서 1분 여유를 두고 다시 받는다 (중복은 id로 거른다)
     var since = meta.pulledAt ? new Date(Date.parse(meta.pulledAt) - 60000).toISOString() : null;
-    var added = 0;
-    return push("pa_records", upR).then(function () { return push("pa_sessions", upS); })
+    var added = 0, news = false;
+    return (syncRun = push(uid, "pa_records", upR).then(function () { return push(uid, "pa_sessions", upS); })
       .then(function () { return Promise.all([pull("pa_records", since), pull("pa_sessions", since)]); })
       .then(function (res) {
+        if (!authUser || authUser.id !== uid) return;   // 받는 사이 로그아웃했으면 이 기기에 넣지 않는다
         var have = Object.create(null); state.records.forEach(function (r) { have[r.id] = 1; });
         var haveS = Object.create(null); state.sessions.forEach(function (x) { haveS[x.id] = 1; });
         var maxAt = meta.pulledAt || null;
@@ -1985,22 +2038,24 @@
           if (!maxAt || row.created_at > maxAt) maxAt = row.created_at;
           if (haveS[row.id]) return;
           var x = cleanSession(Object.assign({}, row.data, { id: row.id })); if (!x) return;
-          x.uid = uid; x._s = 1; state.sessions.push(x); markDirty("sessions", x); haveS[row.id] = 1;
+          x.uid = uid; x._s = 1; state.sessions.push(x); markDirty("sessions", x); haveS[row.id] = 1; news = true;
         });
         if (added) state.records.sort(byAt);
+        if (news) state.sessions.sort(byEnd);
+        if (added || news) ownVer++;
         persist();
-        meta.pulledAt = maxAt; meta.lastSync = new Date().toISOString(); saveSyncMeta(meta);
+        meta = syncMeta(uid); meta.pulledAt = maxAt; meta.lastSync = new Date().toISOString(); saveSyncMeta(uid, meta);
         sync.status = "ok"; sync.at = meta.lastSync;
         sync.msg = (upR.length ? "올림 " + fmt(upR.length) + "개" : "") + (upR.length && added ? " · " : "") + (added ? "받음 " + fmt(added) + "개" : "");
-        if (added && !/^#\/play/.test(location.hash)) route();
+        if ((added || news) && !/^#\/play/.test(location.hash) && !$(".ask-backdrop")) route();
       })
       .catch(function (e) { sync.status = "err"; sync.msg = syncErr(e); })
-      .then(function () { syncing = false; drawSyncBox(); });
+      .then(function () { syncing = false; syncRun = null; sending = Object.create(null); drawSyncBox(); if (syncAgain && sync.status === "ok") scheduleSync(300); }));
   }
   function drawSyncBox() {
     var box = $("#sync-box"); if (!box || !authUser) return;
-    var meta = syncMeta(), gRec = guestRecords(), g = solvedOf(gRec), mine = mineCount();
-    var notSent = state.records.filter(function (r) { return r.uid === authUser.id && !r._s; }).length;
+    var meta = syncMeta(authUser.id), gRec = guestRecords(), g = solvedOf(gRec), mine = mineCount(), held = heldRecords(), wait = 0;
+    var notSent = state.records.filter(function (r) { if (r.uid !== authUser.id || r._s) return false; if (held[r.id]) { wait++; return false; } return true; }).length;
     box.innerHTML =
       '<div class="kv acc-kv">' +
         '<div><div class="k">ACCOUNT · 풀이</div><div class="v sm">' + fmt(mine) + '</div></div>' +
@@ -2009,7 +2064,7 @@
       '<p class="sub" style="margin:0">' +
         (sync.status === "busy" ? "동기화 중…" :
          sync.status === "err" ? esc(sync.msg) :
-         meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + '</p>' +
+         meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + (wait ? '<br>지금 풀고 있는 TEST의 답 ' + fmt(wait) + '개는 다 풀면 올립니다.' : '') + '</p>' +
       '<div class="btn-row" style="margin-top:16px"><button class="btn solid" id="sync-now"' + (syncing ? ' disabled' : '') + '>지금 동기화</button>' +
         (gRec.length ? '<button class="btn" id="sync-claim">로그인 전 풀이 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
       '<p class="sub" style="margin:12px 0 0">세트를 끝낼 때마다 자동으로 동기화됩니다.<br>다른 기기에서 같은 계정으로 로그인하면 기록이 합쳐집니다.</p>';
@@ -2025,9 +2080,6 @@
 
 
   /* ── RECORD ──────────────────────────────────────────── */
-  /* ── RECORD helpers ──────────────────────────────────── */
-  var PER_PAGE = 60;          // VOLUME 환산: A4 한 장에 문제 60개 (문제·정답·판정 한 줄씩, 2단). 임시 기준
-  var SHEET_MM = 0.1;         // A4 80g 한 장 두께 약 0.1mm
   function dayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 
   function openSheet(html) {

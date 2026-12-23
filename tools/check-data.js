@@ -14,6 +14,9 @@
  *     괄호를 뺀 핵심 뜻끼리 겹쳐도 오류. 예: "눈"(snow)과 "눈(신체)"(eye)
  *     → 둘 다 괄호로 구분해야 한다: "눈(날씨)" / "눈(신체)"
  *  7. 괄호 풀이가 빈 경우, 괄호를 빼면 뜻이 남지 않는 경우
+ *  8. 영어: 품사(pos)가 단어마다 또는 세트에 있음, 영어 철자에 영문 소문자만 씀
+ *  9. 한자: 한 글자이고 정식 코드(U+4E00~9FFF)임. 모양만 같은 호환용 글자는 글꼴에 따라 깨진다
+ * 10. PA_NEAR(뜻이 가까운 묶음)·PA_HANJA_GROUPS(헷갈리는 글자 묶음)에 실제로 있는 단어만 있음
  */
 "use strict";
 const path = require("path");
@@ -30,7 +33,7 @@ const err = (m) => errors.push(m);
 const setIds = new Set(), wordIds = new Set(), terms = {};
 const SUBJ = { ENG: /^ENG_W_\d{6}$/, HNJ: /^HNJ_W_\d{6}$/ };
 for (const s of DATA) {
-  const m = /^(ENG|HNJ)_([A-E])_(\d{4})$/.exec(s.id);
+  const m = /^(ENG|HNJ)_([A-F])_(\d{4})$/.exec(s.id);
   if (!m) err(`세트 ID 형식 오류: ${s.id}`);
   else {
     if (m[1] !== s.subject) err(`${s.id}: subject(${s.subject})가 ID와 다름`);
@@ -48,7 +51,12 @@ for (const s of DATA) {
     if (!w.term || !w.meaning) err(`${where}: term/meaning 없음`);
     const tk = s.subject + "|" + norm(w.term);
     if (terms[tk]) err(`${where}: 같은 단어가 ${terms[tk]}에도 있음`); terms[tk] = where;
+    if (s.subject === "ENG") {
+      if (!/^[NVA]$/.test(w.pos || s.pos || "")) err(`${where}: 품사(pos) 없음`);
+      if (!/^[a-z]+$/.test(w.term)) err(`${where}: 영어 철자에 소문자 아닌 글자가 있음`);
+    }
     if (s.subject === "HNJ") {
+      if (!/^[\u4e00-\u9fff]$/.test(w.term)) err(`${where}: 한자 한 글자(U+4E00~9FFF)가 아님`);
       if (!w.hun || !w.eum) err(`${where}: hun/eum 없음`);
       else if (w.meaning !== `${w.hun} ${w.eum}`) err(`${where}: meaning("${w.meaning}") ≠ "${w.hun} ${w.eum}"`);
     }
@@ -76,6 +84,22 @@ for (const subj of ["ENG", "HNJ"]) {
       if (both.length) notes.push(`참고: "${both.join(", ")}" → ${a.s} "${a.w.term}" / ${b.s} "${b.w.term}" 보조 뜻 공유 (문제 화면에는 안 나옴)`);
     }
   }
+}
+// 보기 고르기에 쓰는 묶음: 없는 단어가 적혀 있으면 묶음이 조용히 무시되므로 오류로 알린다
+const has = { ENG: new Set(), HNJ: new Set() };
+DATA.forEach((s) => s.words.forEach((w) => has[s.subject].add(w.term)));
+(window.PA_NEAR || err("PA_NEAR 없음") || []).forEach((g) => {
+  if (g.length < 2 || new Set(g).size !== g.length) err(`PA_NEAR 묶음 오류: ${g.join(" ")}`);
+  g.forEach((t) => { if (!has.ENG.has(t)) err(`PA_NEAR에 없는 단어: ${t}`); });
+});
+const HG = window.PA_HANJA_GROUPS || {};
+for (const k of ["look", "part", "kind"]) {
+  if (!Array.isArray(HG[k])) { err(`PA_HANJA_GROUPS.${k} 없음`); continue; }
+  HG[k].forEach((g) => {
+    const cs = Array.from(g);
+    if (cs.length < 2 || new Set(cs).size !== cs.length) err(`PA_HANJA_GROUPS.${k} 묶음 오류: ${g}`);
+    cs.forEach((c) => { if (!has.HNJ.has(c)) err(`PA_HANJA_GROUPS.${k}에 없는 한자: ${c}`); });
+  });
 }
 const count = {}; DATA.forEach((s) => (count[s.subject] = (count[s.subject] || 0) + s.words.length));
 if (errors.length) { console.error(errors.map((e) => "✗ " + e).join("\n")); console.error(`\n오류 ${errors.length}개`); process.exit(1); }

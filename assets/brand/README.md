@@ -9,7 +9,9 @@
 | plus_alpha_mark_small_on_dark.svg | 32px 이하 (파비콘 등), 어두운 배경 |
 | plus_alpha_mark_small_on_light.svg | 32px 이하, 밝은 배경 |
 | plus_alpha_favicon.svg | 브라우저 탭 아이콘. 작은 크기용 5줄 버전(위에서 아래로 밝음→어두움, 줄 엇갈림), 검은 둥근 사각형(칸의 70%) 위에 |
-| plus_alpha_mark_tight_on_dark.svg | 사이트 메뉴줄. 원래 로고를 여백 없이 (22px, 좁은 화면 18px, 340px 이하는 글자 없이 로고만) |
+| plus_alpha_mark_tight_on_dark.svg | 사이트 메뉴줄. 원래 로고를 여백 없이 (22px, 좁은 화면 18px, 355px 이하는 글자 없이 로고만) |
+| plus_alpha_og.png | 카카오톡 등으로 주소를 보낼 때 나오는 미리보기 그림 (1200×630) |
+| plus_alpha_touch_icon.png | 아이폰 홈 화면에 추가했을 때의 아이콘 (180×180) |
 
 워드마크: Inter 600, `PLUS` + 긴 직선 + `ALPHA`.
 

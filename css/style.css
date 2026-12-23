@@ -231,6 +231,7 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
   .set-row .meta { display: none; }
   .choices { grid-template-columns: 1fr; }
   .stats > div + div, .kv > div + div { padding-left: calc(var(--u)*1.5); }
+  .stats > div:not(:last-child) { padding-right: var(--u); }
   .review .r { grid-template-columns: 1fr 1fr; }
   .review .r .c3 { display: none; }
   .record-stats { grid-template-columns: 1fr; }
@@ -386,6 +387,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .map-h .en { font-weight: 600; letter-spacing: .04em; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; }
 .tile { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-2); font-family: var(--font-en); font-size: 11px; color: var(--sub); border-radius: 2px; }
+@media (max-width: 640px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); } .tile { min-height: 38px; font-size: 10.5px; } }   /* 세트가 많아져도 A4까지 너무 멀지 않게 */
 .tile.prog { border-color: var(--sub); color: var(--text); background: #262626; }
 .tile.done { background: var(--text); border-color: var(--text); color: #000; font-weight: 600; }
 .tile:active { transform: scale(.97); }
@@ -444,7 +446,6 @@ a.mode { display: block; }
 .v.sm { font-size: 18px; }
 .policy .h2 { margin-top: calc(var(--u)*4); font-size: 17px; }
 .policy p { color: var(--sub); line-height: 1.7; }
-@media (max-width: 400px) { .topnav { gap: calc(var(--u)*2); } .topnav a { font-size: 12px; letter-spacing: .06em; } }
 
 .auth-form { display: grid; gap: calc(var(--u)*2); }
 .fld { display: grid; gap: 6px; }
@@ -464,12 +465,6 @@ a.mode { display: block; }
 .switch { margin: calc(var(--u)*3) 0 var(--u); }
 .switch a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 .topnav a[hidden] { display: none; }
-@media (max-width: 420px) {
-  .top { padding-left: calc(var(--u)*2); padding-right: calc(var(--u)*2); }
-  .brand { font-size: 13px; }
-  .topnav { gap: calc(var(--u)*1.5); }
-  .topnav a { font-size: 11px; letter-spacing: .04em; }
-}
 /* ── 정책 문서 ─────────────────────────── */
 .policy ul, .policy ol { color: var(--sub); line-height: 1.75; padding-left: 1.3em; margin: 0 0 var(--u); }
 .policy li + li { margin-top: 6px; }
@@ -492,10 +487,6 @@ a.mode { display: block; }
 .rec-sub { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rec-sub .k, .kv .k, .stats .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 360px) {
-  .top { padding-left: 12px; padding-right: 12px; }
-  .brand { font-size: 12px; letter-spacing: .02em; }
-  .topnav { gap: 10px; }
-  .topnav a { font-size: 10.5px; letter-spacing: .02em; }
   .wrap { padding-left: 16px; padding-right: 16px; }
   .startbar { padding-left: 16px; padding-right: 16px; }
   .sb b { font-size: 14px; }
@@ -577,16 +568,41 @@ a.mode { display: block; }
 
 .stat-note.nw span { white-space: nowrap; }   /* 기준 문구가 숫자 중간에서 끊기지 않게 */
 
-@media (max-width: 420px) { .brand { gap: 6px; margin-right: 10px; } .brand-mark { width: 18px; height: 18px; } }
-@media (max-width: 340px) { .brand span { display: none; } .brand-mark { width: 22px; height: 22px; } }   /* 아주 좁은 화면은 로고만 */
+/* 상단 메뉴: 어느 폭에서도 한 줄에 들어가야 한다. 넘치면 화면 전체가 옆으로 밀린다.
+   (아이폰 Pro Max 430~440px, 아이폰 미니·SE 375px, 갤럭시 360px, 폴드 바깥 화면 344px 확인) */
+.topnav a { white-space: nowrap; padding: 12px 0; margin: -12px 0; }   /* 글자는 작아도 누르는 자리는 넉넉하게 */
+@media (max-width: 520px) {
+  .top { padding-left: calc(var(--u)*2); padding-right: calc(var(--u)*2); }
+  .brand { font-size: 13px; gap: 6px; margin-right: 10px; }
+  .brand-mark { width: 18px; height: 18px; }
+  .topnav { gap: 14px; }
+  .topnav a { font-size: 12px; letter-spacing: .04em; }
+}
+@media (max-width: 425px) { .topnav { gap: calc(var(--u)*1.5); } .topnav a { font-size: 11px; } }
+@media (max-width: 389px) {
+  .top { padding-left: 12px; padding-right: 12px; }
+  .brand { font-size: 12px; letter-spacing: .02em; }
+  .topnav { gap: 10px; }
+  .topnav a { font-size: 10.5px; letter-spacing: .02em; }
+}
+@media (max-width: 355px) { .brand span { display: none; } .brand-mark { width: 22px; height: 22px; } }   /* 아주 좁은 화면은 로고만 */
+
+/* 홈 메뉴: 좁은 화면에서 "LOGIN / REGISTER"가 두 줄로 꺾이지 않게 */
+@media (max-width: 420px) {
+  .menu a { grid-template-columns: 36px 1fr auto; }
+  .menu .t { font-size: min(22px, 5.3vw); white-space: nowrap; }
+}
+@media (max-width: 340px) { .menu a { grid-template-columns: 28px 1fr auto; } .menu .d { font-size: 12px; } }
 
 /* ── PAPER: 지금 채우는 A4 한 장을 실제 글자 크기로 ── */
-.home-paper { display: block; margin-top: calc(var(--u)*5); padding-top: calc(var(--u)*3); border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+.home-paper { display: block; padding-top: calc(var(--u)*6); color: inherit; text-decoration: none; }   /* 위 칸(.lifetime)의 아래 선이 구분선 */
 .paper-num { font-family: var(--font-en); font-size: 44px; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
 .a4-live { position: relative; background: #f3f3f3; color: #111; height: 420px; overflow: hidden; margin-top: calc(var(--u)*1.5); padding: 18px 18px 0; }
 @media (max-width: 640px) { .a4-live { margin-left: calc(var(--u)*-2.5); margin-right: calc(var(--u)*-2.5); } }
 @media (max-width: 360px) { .a4-live { margin-left: -16px; margin-right: -16px; } }
-.a4-head { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 6px; }
+/* 글이 길어지면 위로 밀려 올라가므로 머리글이 그 위를 덮는다. 위·아래 그림자는 종이색으로 틈을 가린다 */
+.a4-head { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 6px;
+  position: relative; z-index: 1; background: #f3f3f3; box-shadow: 0 6px 0 #f3f3f3, 0 -18px 0 #f3f3f3; }
 .a4-head span { font-weight: 400; letter-spacing: 0; color: #666; }
 /* 7pt = 실제 A4 출력의 글자 크기 */
 .a4-text { font-size: 7pt; line-height: 1.45; text-align: justify; word-break: keep-all; overflow-wrap: anywhere; }
@@ -679,6 +695,8 @@ button.info { padding: 0; background: transparent; }
   .has-startbar { padding-bottom: calc(var(--u)*6); }
   .site-foot { padding-left: calc(var(--u)*2.5); padding-right: calc(var(--u)*2.5); }
 }
+@media (max-width: 360px) { .site-foot { padding-left: 16px; padding-right: 16px; } }   /* .wrap 여백과 맞춤 */
 .first-cta { margin-top: calc(var(--u)*4); display: flex; flex-wrap: wrap; gap: var(--u); align-items: center; }
 .first-cta .sub { flex-basis: 100%; margin: calc(var(--u)*1) 0 0; }
 .h3 { font-size: 15px; font-weight: 600; margin: calc(var(--u)*3) 0 var(--u); }
+@media (max-width: 359px) { .stat-note.nw span { white-space: normal; word-break: keep-all; } }   /* 320px: 기준 문구 때문에 화면이 옆으로 밀리지 않게 */
