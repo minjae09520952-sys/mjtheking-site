@@ -1291,8 +1291,8 @@
           var nextB = nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '';
           var backB = rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : '복습 화면으로') + '</a>'
               : '<a class="btn" href="#/set/' + esc(sum.setId) + '">세트로 돌아가기</a>';
-          // 세트 RECALL을 끝내면: 세트로 돌아가기 → 다음 세트 → 다시 풀기 (세트로 돌아가 TEST를 이어 하기 쉽게)
-          return sum.mode === "RECALL" && !rv ? backB + nextB + retryB : retryB + nextB + backB;
+          // 세트 RECALL을 끝내면: (오답이 있으면 다시 풀기) → 세트로 돌아가기 → 다음 세트
+          return sum.mode === "RECALL" && !rv ? retryB + backB + nextB : retryB + nextB + backB;
         })() +
           '<a class="btn" href="#/record">전체 기록 보기</a></div>' +
         '<p class="closing">EFFORT VISIBLE.</p>' +
