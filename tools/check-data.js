@@ -63,6 +63,12 @@ for (const s of DATA) {
     for (const x of [w.meaning, ...(w.alt || [])]) {
       if (/\(\s*\)/.test(x) || !core(x)) err(`${where}: 괄호 표기 오류 "${x}"`);
     }
+    // also: RECALL에서만 인정하는 흔한 뜻. 자기 뜻과 겹치지 않아야 한다(다른 단어와 겹치는 것은 괜찮다)
+    if (w.also) {
+      const own = new Set([w.meaning, ...(w.alt || [])].map(core));
+      if (!Array.isArray(w.also) || !w.also.length) err(`${where}: also가 비어 있음`);
+      else w.also.forEach((x) => { if (!core(x) || own.has(core(x))) err(`${where}: also가 비었거나 겹침 "${x}"`); own.add(core(x)); });
+    }
     const acc = [w.meaning, ...(w.alt || [])].map(norm);
     if (new Set(acc).size !== acc.length) err(`${where}: 허용 답 중복 ${JSON.stringify([w.meaning, ...(w.alt || [])])}`);
   }
