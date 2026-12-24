@@ -250,7 +250,7 @@
     STATUS: ["NEW · IN PROGRESS · DONE", "NEW는 아직 안 푼 세트, IN PROGRESS는 풀기 시작한 세트입니다. TEST를 끝까지 풀어 세트의 모든 문제에 답하면 DONE이 됩니다. 틀려도 되지만, 건너뛴 문제는 세지 않습니다."],
     DIRECTION: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. 예를 들어 \"영어 → 뜻\"은 영어를 보고 뜻을 맞히고, \"뜻 → 영어\"는 뜻을 보고 영어를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
     DIRECTION_H: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. \"한자 → 훈음\"은 한자를 보고 훈음을 맞히고, \"훈음 → 한자\"는 훈음을 보고 한자를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
-    LEVEL: ["LEVEL", "난이도입니다. 영어는 초급부터 고급까지, 한자는 한자능력검정시험 급수(8급부터 5급까지)를 따릅니다."],
+    LEVEL: ["LEVEL", "난이도입니다. 영어는 초급, 중급, 고급, 심화 순서이고, 한자는 한자능력검정시험 급수(8급부터 5급까지)를 따릅니다."],
     ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 문제를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
     SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다."],
     CORRECT: ["CORRECT", "맞힌 문제 수 / 답한 문제 수입니다. 건너뛴 문제는 빼고 셉니다."],
@@ -358,7 +358,7 @@
   // 괄호 풀이를 뺀 핵심 뜻: "눈(신체)" → "눈". 입력 답은 이것과 같아도 정답.
   function core(s) { return norm(String(s || "").replace(/\([^)]*\)/g, "")); }
   var SUBJECT = { ENG: { name: "ENGLISH", ko: "영단어" }, HNJ: { name: "HANJA", ko: "한자" } };
-  var LEVEL = { A: "초급", B: "중급", C: "고급" };
+  var LEVEL = { A: "초급", B: "중급", C: "고급", D: "심화" };
   var LEVEL_HNJ = { A: "8급", B: "7급", C: "6급Ⅱ", D: "6급", E: "5급Ⅱ", F: "5급" };
   function lvName(subject, l) { return (subject === "HNJ" ? LEVEL_HNJ : LEVEL)[l] || l; }
 
@@ -909,7 +909,7 @@
         '<div class="toolbar">' +
           '<input class="search" type="search" placeholder="' + (code === "HNJ" ? '한자, 훈음, 세트 ID로 검색' : '단어, 뜻, 세트 ID로 검색') + '" aria-label="검색" value="' + esc(f.q) + '">' +
           '<div class="opts filters-opts">' +
-            '<div class="row" role="group" aria-label="난이도"><span class="lbl">LEVEL' + info("LEVEL") + '</span>' +
+            '<div class="row' + (levels.length < 5 ? ' fit' : '') + '" role="group" aria-label="난이도"><span class="lbl">LEVEL' + info("LEVEL") + '</span>' +
               ["ALL"].concat(levels).map(function (l) { return '<button class="chip' + (f.level === l ? ' on' : '') + '" data-level="' + l + '">' + (l === "ALL" ? "전체" : l + " · " + lvName(code, l)) + '</button>'; }).join("") + '</div>' +
             '<div class="row" role="group" aria-label="진행 상태"><span class="lbl">STATUS</span>' +
               [["ALL", "전체"], ["new", "NEW"], ["prog", "IN PROGRESS"], ["done", "DONE"]].map(function (s) { return '<button class="chip' + (f.status === s[0] ? ' on' : '') + '" data-status="' + s[0] + '">' + s[1] + '</button>'; }).join("") + '</div>' +
@@ -2108,11 +2108,16 @@
     function setMap(code) {
       var sets = DATA.filter(function (s) { return s.subject === code; });
       var done = 0;
-      var tiles = sets.map(function (s) {
+      function tile(s) {
         var st = setStats(s.id); if (st.status === "done") done++;
         return '<a class="tile ' + st.status + '" href="#/set/' + s.id + '" aria-label="' + s.id + ' ' + STATUS_LABEL[st.status] + '"><span>' + s.id.slice(4) + '</span></a>';
-      }).join("");
-      return '<div class="map-row"><div class="map-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">DONE ' + done + ' / ' + sets.length + ' · 풀이 ' + fmt(subj[code] || 0) + '</span></div><div class="tiles">' + tiles + '</div></div>';
+      }
+      // 한 줄에 7칸(넓은 화면 14칸). 난이도마다 세트 수가 7의 배수인 과목(영어 42·42·56·56)은 난이도별로 줄이 딱 떨어지므로 나눠서 보여 준다
+      var by = [], at = Object.create(null);
+      sets.forEach(function (s) { if (at[s.level] == null) { at[s.level] = by.length; by.push([]); } by[at[s.level]].push(s); });
+      if (!by.every(function (g) { return g.length % 7 === 0; })) by = [sets];
+      var tiles = by.map(function (g) { return '<div class="tiles">' + g.map(tile).join("") + '</div>'; }).join("");
+      return '<div class="map-row"><div class="map-h"><span class="en">' + SUBJECT[code].name + '</span><span class="sub">DONE ' + done + ' / ' + sets.length + ' · 풀이 ' + fmt(subj[code] || 0) + '</span></div>' + tiles + '</div>';
     }
 
     app.innerHTML =

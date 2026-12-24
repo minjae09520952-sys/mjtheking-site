@@ -385,9 +385,12 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .map-row + .map-row { margin-top: calc(var(--u)*3); }
 .map-h { display: flex; justify-content: space-between; align-items: baseline; gap: var(--u); margin-bottom: var(--u); }
 .map-h .en { font-weight: 600; letter-spacing: .04em; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; }
+/* 세트 지도: 한 줄 14칸, 휴대폰은 7칸. 영어 난이도별 세트 수(42·42·56·56)와 맞아 줄이 딱 떨어진다 */
+.tiles { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; }
+.tiles + .tiles { margin-top: 12px; }
 .tile { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-2); font-family: var(--font-en); font-size: 11px; color: var(--sub); border-radius: 2px; }
-@media (max-width: 640px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); } .tile { min-height: 38px; font-size: 10.5px; } }   /* 세트가 많아져도 A4까지 너무 멀지 않게 */
+@media (max-width: 860px) { .tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .tile { min-height: 36px; font-size: min(10.5px, 2.75vw); } }
 .tile.prog { border-color: var(--sub); color: var(--text); background: #262626; }
 .tile.done { background: var(--text); border-color: var(--text); color: #000; font-weight: 600; }
 .tile:active { transform: scale(.97); }
@@ -700,3 +703,5 @@ button.info { padding: 0; background: transparent; }
 .first-cta .sub { flex-basis: 100%; margin: calc(var(--u)*1) 0 0; }
 .h3 { font-size: 15px; font-weight: 600; margin: calc(var(--u)*3) 0 var(--u); }
 @media (max-width: 359px) { .stat-note.nw span { white-space: normal; word-break: keep-all; } }   /* 320px: 기준 문구 때문에 화면이 옆으로 밀리지 않게 */
+/* 난이도 칩이 5개 이하면 휴대폰에서도 한 줄에 똑같은 폭으로 (마지막 칩만 한 줄을 다 차지하지 않게) */
+@media (max-width: 640px) { .filters-opts .row.fit { gap: 6px; } .filters-opts .row.fit .chip { flex: 1 1 0; min-width: 0; padding: 0 2px; white-space: nowrap; } }
