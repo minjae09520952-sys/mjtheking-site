@@ -705,3 +705,5 @@ button.info { padding: 0; background: transparent; }
 @media (max-width: 359px) { .stat-note.nw span { white-space: normal; word-break: keep-all; } }   /* 320px: 기준 문구 때문에 화면이 옆으로 밀리지 않게 */
 /* 난이도 칩이 5개 이하면 휴대폰에서도 한 줄에 똑같은 폭으로 (마지막 칩만 한 줄을 다 차지하지 않게) */
 @media (max-width: 640px) { .filters-opts .row.fit { gap: 6px; } .filters-opts .row.fit .chip { flex: 1 1 0; min-width: 0; padding: 0 2px; white-space: nowrap; } }
+/* RECORD 맨 아래: 기록 지우기 (실수로 누르지 않게 멀리, 작게) */
+.rec-wipe { margin-top: calc(var(--u)*6); text-align: center; }

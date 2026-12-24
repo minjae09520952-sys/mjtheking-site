@@ -266,7 +266,7 @@
     var x = INFO[key]; if (!x) return "";
     return '<button type="button" class="info' + (cls ? ' ' + cls : '') + '" data-info="' + key + '" aria-label="' + esc(x[0]) + ' 설명" aria-expanded="false"></button>';
   }
-  var infoPop = null, infoFor = null;
+  var infoPop = null, infoFor = null, infoY = 0;
   function closeInfo() {
     if (infoPop) { infoPop.remove(); infoPop = null; }
     if (infoFor) { infoFor.setAttribute("aria-expanded", "false"); infoFor = null; }
@@ -274,7 +274,7 @@
   function openInfo(el) {
     var x = INFO[el.dataset.info]; if (!x) return;
     var same = infoFor === el; closeInfo(); if (same) return;   // 같은 i를 다시 누르면 닫기
-    infoFor = el; el.setAttribute("aria-expanded", "true");
+    infoFor = el; infoY = window.scrollY; el.setAttribute("aria-expanded", "true");
     infoPop = document.createElement("div");
     infoPop.className = "info-pop"; infoPop.setAttribute("role", "tooltip");
     infoPop.innerHTML = '<b>' + esc(x[0]) + '</b><p>' + esc(x[1]) + '</p>';
@@ -298,7 +298,8 @@
     if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); openInfo(el); }
     else if (e.key === "Escape" && infoPop) { e.stopPropagation(); closeInfo(); }
   }, true);
-  window.addEventListener("scroll", closeInfo, { passive: true });
+  // 누르기 직전의 스크롤이 늦게 전해져 방금 연 설명이 바로 닫히지 않게, 실제로 움직였을 때만 닫는다
+  window.addEventListener("scroll", function () { if (infoPop && Math.abs(window.scrollY - infoY) > 12) closeInfo(); }, { passive: true });
   window.addEventListener("resize", closeInfo);
   window.addEventListener("hashchange", closeInfo);
 
@@ -646,8 +647,10 @@
     });
     var goal = setId ? due.length : Math.min(REVIEW_DAILY, done + due.length);
     var left = setId ? due.length : Math.max(0, goal - done);
+    // 오늘 목표를 넘겨 밀린 것은 내일로 넘어가므로 내일·7일 숫자에도 넣는다
+    var over = due.length - left; tomorrow += over; week += over;
     return { due: due, boxes: boxes, tomorrow: tomorrow, week: week, seen: boxes.reduce(function (a, b) { return a + b; }, 0),
-      done: done, goal: goal, left: left, extra: due.length - left,
+      done: done, goal: goal, left: left, extra: over,
       recalled: due.filter(function (x) { return x.recalled; }).length };
   }
   var REVIEW_MAX = REVIEW_DAILY;   // 복습 한 번에 최대 30개 (하루 목표를 한 번에). 일반 세트는 10개 그대로
@@ -769,7 +772,7 @@
   }
   /* 스크롤 자리: 새로 들어온 화면은 맨 위, 뒤로 가기로 돌아온 화면은 보던 자리, 같은 화면을 다시 그릴 때(동기화 등)는 그대로.
    * 방문 기록의 칸마다 이름표(paKey)를 붙여 구별한다. */
-  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null;
+  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false;
   try { history.scrollRestoration = "manual"; } catch (e) {}
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
@@ -779,6 +782,10 @@
     visitKey = key;
     if (key !== was) studyOpen = null;
     var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
+    // 세트 ID는 소문자로 적어도 찾는다
+    if (h[0] === "set" && h[1]) h[1] = h[1].toUpperCase();
+    if (h[0] === "review" && h[2]) h[2] = h[2].toUpperCase();
+    notFound = false;
     document.querySelectorAll("[data-nav]").forEach(function (a) { a.classList.toggle("on", a.getAttribute("data-nav") === h[0]); });
     if (h[0] !== "record") paperOpen = false;
     document.documentElement.classList.toggle("in-play", h[0] === "play");   // 푸는 중에는 아래 약관 줄을 숨긴다
@@ -815,7 +822,7 @@
       result: "RESULT", record: "RECORD", review: "REVIEW" + (h[2] ? " · " + h[2] : h[1] ? " · " + String(h[1]).toUpperCase() : ""),
       login: "LOGIN", register: "REGISTER", account: "ACCOUNT"
     };
-    var t = Object.prototype.hasOwnProperty.call(T, h[0]) ? T[h[0]] : "NOT FOUND";
+    var t = !notFound && Object.prototype.hasOwnProperty.call(T, h[0]) ? T[h[0]] : "NOT FOUND";
     return (t ? t + " · " : "") + "PLUS_ALPHA";
   }
   // 즉시 화면 전환 (hashchange 비동기 지연 동안 입력이 사라지지 않도록)
@@ -823,6 +830,7 @@
 
   /* ── 찾을 수 없음 ── 없는 주소는 어디로 옮기지 않고 그 자리에서 알려 준다 */
   function viewNotFound(msg) {
+    notFound = true;   // 탭 제목도 NOT FOUND로
     app.innerHTML = '<div class="wrap narrow"><p class="eyebrow">404</p><h1 class="h1">NOT FOUND</h1>' +
       '<p class="sub" style="margin-top:12px;white-space:pre-line">' + esc(msg) + '</p>' +
       '<div class="btn-row" style="margin-top:24px"><a class="btn solid" href="#/problems">문제 목록</a><a class="btn" href="#/">처음으로</a></div></div>';
@@ -1201,10 +1209,19 @@
     // 새 문제가 뜬 직후 잠깐은 입력을 받지 않는다: 앞 문제에서 연달아 누른 키·두 번 탭이
     // 아직 보지도 못한 다음 문제에 적용되지 않도록 (등장 애니메이션 시간과 맞춤)
     // 앞 문제에서 이어진 입력(두 번 탭, 연달아 누른 키)이 새 문제에 적용되지 않게 아주 잠깐만 막는다.
-    // 너무 길면 빠르게 푸는 사람에게 버튼이 먹통처럼 느껴지므로 짧게: 탭 0.12초, 키 0.25초. (TEST·RECALL·건너뛰기 모두)
+    // 너무 길면 빠르게 푸는 사람에게 버튼이 먹통처럼 느껴지므로 짧게: 탭 0.12초, 키 0.35초.
+    // 키는 막힌 동안 또 누르면 그때부터 다시 센다(연달아 두드린 키가 중간에 새어 나가지 않게). 키로 건너뛰기는 0.5초.
     var T = window.PA_INPUT_LOCK_MS;   // 자동 테스트에서만 바꿈
-    var LOCK_KEY = typeof T === "number" ? T : 250, LOCK_PTR = typeof T === "number" ? T : 120;
-    function ready() { return performance.now() - t0 >= (inKey ? LOCK_KEY : LOCK_PTR); }
+    var LOCK_KEY = typeof T === "number" ? T : 350, LOCK_PTR = typeof T === "number" ? T : 120;
+    var blockedAt = -1e9, revealedAt = 0;
+    function early(more) { var now = performance.now(); return now - t0 < LOCK_KEY + (LOCK_KEY && more || 0) || now - blockedAt < LOCK_KEY; }
+    function ready(more) {
+      if (!inKey) return performance.now() - t0 >= LOCK_PTR;
+      if (early(more)) { blockedAt = performance.now(); return false; }
+      return true;
+    }
+    // RECALL: 정답이 뜬 직후에 이어진 입력으로 채점되지 않게
+    function canJudge() { return performance.now() - revealedAt >= (inKey ? LOCK_KEY : LOCK_PTR); }
 
     app.innerHTML =
       '<div class="wrap play">' +
@@ -1216,7 +1233,7 @@
         '<div class="stage enter" id="stage"></div>' +
         '<div class="play-foot"><button class="btn" id="quit" aria-label="중단하고 나가기"><span class="wide-only">중단하고 </span>나가기</button>' +
           (s.mode === "TEST" ? '<button class="btn" id="prev"' + (s.index > 0 ? '' : ' disabled') + ' aria-label="이전 문제로 돌아가기">이전 <span class="key">←</span></button>' : '') +
-          (here && here.result !== "skipped" ? '<button class="btn" id="skip" aria-label="고른 답 그대로 다음 문제로">다음 <span class="key">→</span></button>'
+          (here ? '<button class="btn" id="skip" aria-label="' + (here.result === "skipped" ? '건너뛴 채로' : '고른 답 그대로') + ' 다음 문제로">다음 <span class="key">→</span></button>'
                                              : '<button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button>') + '</div>' +
       '</div>';
 
@@ -1230,7 +1247,7 @@
     }
     function elapsed() { return Math.round(performance.now() - t0); }
     $("#skip").onclick = function () {
-      if (busy || !ready()) return; busy = true;
+      if (busy || revealed || !ready(150)) return; busy = true;   // 정답을 본 뒤에는 건너뛸 수 없다(맞음·틀림을 골라야 함)
       if (s.recordIds[s.index]) { s.index++; persist(); next(); return; }   // 돌아온 문제: 앞서 낸 답(또는 건너뜀)을 그대로 두고 다음으로
       addRecord(s, p, null, "skipped", elapsed()); next();
     };
@@ -1275,7 +1292,7 @@
       }
       if (typing) input.focus();
       var reveal = function () {
-        if (revealed || busy || !ready()) return; revealed = true;
+        if (revealed || busy || !ready()) return; revealed = true; $("#skip").disabled = true;
         var typed = input.value.trim();
         var match = typed && p.accepted.some(function (a) { return norm(a) === norm(typed) || (core(a) && core(a) === norm(typed)); });
         input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
@@ -1290,21 +1307,22 @@
             '</div>' +
           '</div>';
         var ms = elapsed();
-        $("#right").onclick = function () { if (busy) return; busy = true; addRecord(s, p, typed || null, "correct", ms); next(); };
-        $("#wrong").onclick = function () { if (busy) return; busy = true; addRecord(s, p, typed || null, "wrong", ms); next(); };
+        $("#right").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "correct", ms); next(); };
+        $("#wrong").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "wrong", ms); next(); };
         // Enter로 바로 채점되지 않게: 입력한 답이 맞을 때만 "맞음"에, 다를 때는 "틀림"에 포커스. 입력이 없으면 어느 쪽에도 두지 않는다.
         if (typed && match) $("#right").focus();
         else if (typed) $("#wrong").focus();
         else { var rv = app.querySelector(".reveal"); if (rv) { rv.tabIndex = -1; rv.focus({ preventScroll: true }); } }
         revealedAt = performance.now();
       };
-      var revealedAt = 0;
       $("#reveal").onclick = reveal;
       setKeys(function (e) {
         if (e.isComposing || e.repeat) return;
+        // 새 문제가 뜬 직후의 채점·확인 키는 앞 문제에서 이어진 것: 입력칸에도 들어가지 않게 버린다
+        if (!revealed && /^(1|2|Enter|Escape)$/.test(e.key) && early()) { blockedAt = performance.now(); e.preventDefault(); return; }
         // 처리한 키는 preventDefault: 채점 키(1·2)가 다음 문제 입력칸에 글자로 들어가지 않게
         if (!revealed && e.key === "Enter") { e.preventDefault(); reveal(); }
-        else if (revealed && e.key === "Enter" && performance.now() - revealedAt < 300) e.preventDefault();   // 정답 확인 Enter가 이어져 바로 채점되지 않게
+        else if (revealed && e.key === "Enter" && performance.now() - revealedAt < 350) e.preventDefault();   // 정답 확인 Enter가 이어져 바로 채점되지 않게
         else if (revealed && e.key === "1") { e.preventDefault(); $("#right").click(); }
         else if (revealed && e.key === "2") { e.preventDefault(); $("#wrong").click(); }
         // 건너뛰기: Esc. S는 입력칸이 없을 때만(영어 답이 s로 시작할 수 있으므로)
@@ -1314,7 +1332,7 @@
     } else { // TEST
       stage.innerHTML =
         '<div class="' + promptCls + '">' + esc(p.prompt) + '</div>' +
-        '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + '</div>' +
+        '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + (here && here.result === "skipped" ? '<br>앞서 건너뛴 문제입니다.' : '') + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
           var was = here && here.result !== "skipped" && here.userAnswer === c;   // 돌아왔을 때 앞서 고른 답 표시
           return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
@@ -1341,6 +1359,13 @@
   }
 
   /* ── RESULT ──────────────────────────────────────────── */
+  // 다시 풀기 결과의 이름: 앞 세션에서 틀린 것만이면 오답, 건너뛴 것만이면 건너뛴 문제, 섞였거나 앞 기록이 없으면 그냥 다시 풀기
+  function retryName(sum, recs) {
+    var mineW = Object.create(null), n = { wrong: 0, skipped: 0 };
+    recs.forEach(function (r) { mineW[r.wordId] = 1; });
+    mine().r.forEach(function (r) { if (r.sessionId === sum.retryOf && mineW[r.wordId] && n[r.result] != null) n[r.result]++; });
+    return n.wrong && !n.skipped ? "오답 다시 풀기" : n.skipped && !n.wrong ? "건너뛴 문제 다시 풀기" : "다시 풀기";
+  }
   function viewResult(id) {
     var sum = mine().s.filter(function (s) { return s.id === id; })[0];
     if (!sum) { viewNotFound("결과를 찾을 수 없습니다.\n다른 기기나 다른 계정의 기록이거나, 이미 지워진 결과입니다."); return; }
@@ -1364,7 +1389,7 @@
       '<div class="wrap narrow">' +
         '<div class="result-head">' +
           '<p class="eyebrow mono-id">' + esc(sum.label || sum.setId) + ' · ' + sum.mode + '</p>' +
-          '<h1 class="h1">SESSION COMPLETE</h1>' + (sum.retryOf ? '<p class="sub" style="margin:8px 0 0">오답 다시 풀기</p>' : '') +
+          '<h1 class="h1">SESSION COMPLETE</h1>' + (sum.retryOf ? '<p class="sub" style="margin:8px 0 0">' + retryName(sum, recs) + '</p>' : '') +
           '<div class="plus">+' + fmt(sum.attempts) + '</div>' +
           '<div class="sub">이번에 푼 문제</div>' +
         '</div>' +
@@ -1445,7 +1470,7 @@
 
   /* ── REVIEW view ─────────────────────────────────────── */
   function viewReview(subject, setId) {
-    if (!SUBJECT[subject] || (setId && !SETS[setId])) { viewNotFound("없는 복습 주소입니다."); return; }
+    if (!SUBJECT[subject] || (setId && (!SETS[setId] || SETS[setId].subject !== subject))) { viewNotFound("없는 복습 주소입니다."); return; }
     var ri = reviewInfo(subject, setId), key = reviewKey(subject, setId), act = state.active[key], noun = subject === "HNJ" ? "한자" : "단어";
     // 오늘 목표가 남았으면 그만큼(최대 REVIEW_MAX), 목표를 채웠으면 원할 때만 "더 하기"
     var more = !ri.left && ri.due.length > 0;
@@ -1705,7 +1730,7 @@
       (P.google ? (P.email ? '<div class="or">또는</div>' : '') + '<div class="gsi-box" id="gsi-login"></div>' : '') +
       '</section>' +
       '<p class="switch">처음인가요? <a href="#/register">가입하기</a></p>' +
-      (P.email ? '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' : '<p class="sub">계정은 구글 계정으로만 만들고 로그인합니다.</p>') + '</div>';
+      (P.email ? '<p class="sub">비밀번호를 잊었다면 지금은 운영자에게 문의해 주세요.</p>' : '<p class="sub">계정은 구글 계정으로만 만들고 로그인합니다.' + (REQUIRE_CONSENT ? '<br>처음이라면 로그인한 뒤 만 14세 확인과 약관 동의를 먼저 받습니다.' : '') + '</p>') + '</div>';
     mountGoogle($("#gsi-login"), false);   // 로그인 화면에서는 동의를 받지 않았으므로 기록하지 않는다. 새 계정이면 동의 화면으로 간다.
     var fl = $("#f-login");
     if (fl) fl.onsubmit = function (e) {
@@ -1924,6 +1949,17 @@
     return m;
   }
   function scheduleSync(ms) { if (!sb || !authUser || !consentOk(authUser)) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms || 2000); }
+  // 로그인하지 않고 푼 기록을 이 기기에서 지운다 (약관: 이용자는 언제든지 기록을 삭제할 수 있다)
+  function wipeGuest() {
+    function gone(x) { return !x.uid; }
+    function kept(x) { return !!x.uid; }
+    var goneR = state.records.filter(gone).map(function (x) { return x.id; }), goneS = state.sessions.filter(gone).map(function (x) { return x.id; });
+    state.records = state.records.filter(kept); state.sessions = state.sessions.filter(kept);
+    dirty.records = dirty.records.filter(kept); dirty.sessions = dirty.sessions.filter(kept);
+    Object.keys(state.activeAll.guest || {}).forEach(function (k) { delete state.activeAll.guest[k]; });   // state.active가 같은 객체를 가리키므로 비우기만 한다
+    save("playing", null); ownVer++;
+    return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); }).then(persist);
+  }
   function guestRecords() { return state.records.filter(function (r) { return !r.uid; }); }
   // 화면에 보이는 숫자는 RECORD와 같은 기준(정답·오답 제출 수). 건너뛴 기록은 따로 센다.
   function solvedOf(list) { return list.filter(isAttempt).length; }
@@ -2137,8 +2173,16 @@
           '<div class="legend"><span><i class="tile-l new"></i>NEW</span><span><i class="tile-l prog"></i>IN PROGRESS</span><span><i class="tile-l done"></i>DONE</span></div>' +
         '</section>' +
         paperBlock("record") +
+        (!authUser && guestRecords().length ? '<div class="rec-wipe"><button class="linklike" id="wipe" type="button">이 기기의 기록 지우기</button></div>' : '') +
       '</div>';
     bindPaper();
+    if ($("#wipe")) $("#wipe").onclick = function () {
+      ask({
+        lines: ["이 기기에 저장된 기록을 모두 지울까요?"],
+        note: "지금까지 푼 문제 " + fmt(solvedOf(guestRecords())) + "개와 A4, 복습 일정, 풀다 만 문제가 사라집니다.\n되돌릴 수 없습니다.", confirm: "지우기", danger: true,
+        onConfirm: function () { wipeGuest().then(function () { toast("이 기기의 기록을 지웠습니다."); if (/^#\/record/.test(location.hash)) route(); }); }
+      });
+    };
   }
 
   /* 단어 하나의 풀이 이력 (기록 화면·복습 화면에서 단어를 누르면) */
