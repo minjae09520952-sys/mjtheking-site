@@ -1288,8 +1288,10 @@
       go(s.review ? reviewHref(s.review) : "#/set/" + s.setId, true); reloadFromStore(true);
       return false;
     }
-    // RECALL: 정답이 뜬 직후에 이어진 입력으로 채점되지 않게
-    function canJudge() { return performance.now() - revealedAt >= (inKey ? LOCK_KEY : LOCK_PTR) && still(); }
+    // RECALL: 정답이 뜬 직후에 이어진 입력으로 채점되지 않게. 입력한 답이 맞으면 Enter 두 번으로 바로 넘어가도록 아주 짧게만 막는다
+    var judgeLock = 150;
+    function judging() { return performance.now() - revealedAt >= (typeof T === "number" ? T : inKey ? judgeLock : LOCK_PTR); }
+    function canJudge() { return judging() && still(); }
 
     app.innerHTML =
       '<div class="wrap play">' +
@@ -1368,15 +1370,16 @@
       }
       if (typing) input.focus();
       var reveal = function () {
-        if (revealed || busy || !ready()) return; revealed = true; $("#skip").disabled = true;
         var typed = input.value.trim();
+        // 답을 입력했으면 이 문제를 보고 누른 것이 분명하므로 잠금 없이 바로 확인한다
+        if (revealed || busy || !input.isConnected || !(typed ? still() : ready())) return; revealed = true; $("#skip").disabled = true;
         var match = typed && p.accepted.some(function (a) { return sameAnswer(a, typed); });
         input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
         $("#act").outerHTML =
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
             (p.accepted.length > 1 ? '<div class="sub">이것도 정답: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
-            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : '입력한 답이 정답과 다릅니다.<br>뜻이 맞으면 맞음을 고르세요.') + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : '입력한 답이 정답과 다릅니다.<br>' + (TOUCH ? '오타이거나 뜻이 맞으면 맞음을 고르세요.' : '오타이거나 뜻이 맞으면 1, 틀렸으면 2를 누르세요.')) + '</div>' : '') +
             '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
               '<button class="btn" id="right">맞음 <span class="key">1</span></button>' +   // 왼쪽부터 1, 2
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
@@ -1385,20 +1388,28 @@
         var ms = elapsed();
         $("#right").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "correct", ms); next(); };
         $("#wrong").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "wrong", ms); next(); };
-        // Enter로 바로 채점되지 않게: 입력한 답이 맞을 때만 "맞음"에, 다를 때는 "틀림"에 포커스. 입력이 없으면 어느 쪽에도 두지 않는다.
-        if (typed && match) $("#right").focus();
-        else if (typed) $("#wrong").focus();
+        // 입력한 답이 맞을 때만 "맞음"에 포커스(Enter로 넘어감). 다르거나 입력이 없으면 어느 쪽에도 두지 않는다: 오타 하나에 Enter로 틀림이 기록되지 않게
+        judgeLock = match ? 80 : 150;
+        if (match) $("#right").focus();
         else { var rv = app.querySelector(".reveal"); if (rv) { rv.tabIndex = -1; rv.focus({ preventScroll: true }); } }
         revealedAt = performance.now();
       };
       $("#reveal").onclick = reveal;
+      var composedEnter = false;
+      input.addEventListener("compositionend", function () { if (composedEnter) { composedEnter = false; setTimeout(reveal, 30); } });
       setKeys(function (e) {
-        if (e.isComposing || e.repeat) return;
+        // 한글을 조합하는 중에 누른 Enter: 글자가 확정되면 바로 정답을 확인한다(Enter를 한 번 더 누르지 않게). 한자 변환 중의 Enter는 후보를 고르는 것이라 뺀다
+        if (e.isComposing) { composedEnter = !revealed && !e.repeat && p.answerKind !== "hanja" && (e.key === "Enter" || /Enter$/.test(e.code || "")); return; }
+        composedEnter = false;
+        if (e.repeat) { if (e.key === "Enter") e.preventDefault(); return; }   // 누르고 있는 Enter로 채점까지 되지 않게
         // 새 문제가 뜬 직후의 채점·확인 키는 앞 문제에서 이어진 것: 입력칸에도 들어가지 않게 버린다
-        if (!revealed && /^(1|2|Enter|Escape)$/.test(e.key) && early()) { blockedAt = performance.now(); e.preventDefault(); return; }
+        if (!revealed && !input.value.trim() && /^(1|2|Enter|Escape)$/.test(e.key) && early()) { blockedAt = performance.now(); e.preventDefault(); return; }
         // 처리한 키는 preventDefault: 채점 키(1·2)가 다음 문제 입력칸에 글자로 들어가지 않게
         if (!revealed && e.key === "Enter") { e.preventDefault(); reveal(); }
-        else if (revealed && e.key === "Enter" && performance.now() - revealedAt < 350) e.preventDefault();   // 정답 확인 Enter가 이어져 바로 채점되지 않게
+        else if (revealed && e.key === "Enter") {   // 포커스가 맞음·틀림에 있을 때만 채점
+          var on = document.activeElement;
+          if (on && (on.id === "right" || on.id === "wrong")) { e.preventDefault(); on.click(); }
+        }
         else if (revealed && e.key === "1") { e.preventDefault(); $("#right").click(); }
         else if (revealed && e.key === "2") { e.preventDefault(); $("#wrong").click(); }
         // 건너뛰기: Esc. S는 입력칸이 없을 때만(영어 답이 s로 시작할 수 있으므로)
