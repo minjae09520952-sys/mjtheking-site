@@ -16,12 +16,14 @@
  *  7. 괄호 풀이가 빈 경우, 괄호를 빼면 뜻이 남지 않는 경우
  *  8. 영어: 품사(pos)가 단어마다 또는 세트에 있음, 영어 철자에 영문 소문자만 씀
  *  9. 한자: 한 글자이고 정식 코드(U+4E00~9FFF)임. 모양만 같은 호환용 글자는 글꼴에 따라 깨진다
- * 10. PA_NEAR(뜻이 가까운 묶음)·PA_HANJA_GROUPS(헷갈리는 글자 묶음)에 실제로 있는 단어만 있음
+ * 10. PA_NOT·PA_SAME(함께 내지 않는 단어)·PA_HANJA_GROUPS(헷갈리는 글자 묶음)에 실제로 있는 단어만 있음
+ * 11. PA_CLOSE(TEST 보기 표): 모든 영단어에 가까운 단어가 6개 이상이고, 품사와 난이도(A·B / C·D)가 맞고, 정답이 둘이 되는 단어가 없음
  */
 "use strict";
 const path = require("path");
 global.window = {};
 require(path.join(__dirname, "../js/data/english.js"));
+require(path.join(__dirname, "../js/data/english-close.js"));
 require(path.join(__dirname, "../js/data/hanja.js"));
 const DATA = window.PA_DATA;
 const norm = (s) => String(s || "").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, "");
@@ -94,23 +96,35 @@ for (const subj of ["ENG", "HNJ"]) {
 // 보기 고르기에 쓰는 묶음: 없는 단어가 적혀 있으면 묶음이 조용히 무시되므로 오류로 알린다
 const has = { ENG: new Set(), HNJ: new Set() };
 DATA.forEach((s) => s.words.forEach((w) => has[s.subject].add(w.term)));
-(window.PA_NEAR || err("PA_NEAR 없음") || []).forEach((g) => {
-  if (g.length < 2 || new Set(g).size !== g.length) err(`PA_NEAR 묶음 오류: ${g.join(" ")}`);
-  g.forEach((t) => { if (!has.ENG.has(t)) err(`PA_NEAR에 없는 단어: ${t}`); });
-});
 const HG = window.PA_HANJA_GROUPS || {};
-// PA_KIN: 있는 단어만, 한 묶음에 한 번씩, 네 칸 이상, 품사와 난이도 묶음(A·B / C·D)이 같음. 모든 영단어가 한 묶음 이상에 있음
+// 영어 TEST 보기 표
 {
-  const info = {}, seen = new Set();
-  window.PA_DATA.filter((s) => s.subject === "ENG").forEach((s) => s.words.forEach((w) => { info[w.term] = (w.pos || s.pos) + ("AB".includes(s.level) ? 1 : 2); }));
-  (window.PA_KIN || (err("PA_KIN 없음"), [])).forEach((g) => {
-    const cells = g.split("|"), ws = cells.join(" ").split(" ");
-    if (cells.length < 4 || new Set(ws).size !== ws.length) err(`PA_KIN 묶음 오류: ${g}`);
-    if (new Set(ws.map((t) => info[t] || err(`PA_KIN에 없는 단어: ${t}`))).size > 1) err(`PA_KIN 묶음에 품사나 난이도가 섞임: ${g}`);
-    ws.forEach((t) => seen.add(t));
+  const B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-", num = {}, not = new Set();
+  DATA.filter((s) => s.subject === "ENG").forEach((s) => s.words.forEach((w) => {
+    num[+w.id.slice(6)] = { t: w.term, key: (w.pos || s.pos) + ("AB".includes(s.level) ? 1 : 2), m: [w.meaning, ...(w.alt || []), ...(w.also || [])].map(core) };
+  }));
+  for (const [name, list] of [["PA_NOT", window.PA_NOT], ["PA_SAME", window.PA_SAME]]) (list || (err(`${name} 없음`), [])).forEach((g) => {
+    const ws = g.split(" ");
+    if (ws.length < 2 || new Set(ws).size !== ws.length) err(`${name} 묶음 오류: ${g}`);
+    ws.forEach((x) => { if (!has.ENG.has(x)) err(`${name}에 없는 단어: ${x}`); ws.forEach((y) => { if (x !== y) not.add(x + " " + y); }); });
   });
-  Object.keys(info).forEach((t) => { if (!seen.has(t)) err(`PA_KIN 어느 묶음에도 없음: ${t}`); });
-  (window.PA_NOT || []).forEach((g) => g.split(" ").forEach((t) => { if (!info[t]) err(`PA_NOT에 없는 단어: ${t}`); }));
+  const T = window.PA_CLOSE || "", last = Math.max(...Object.keys(num).map(Number));
+  if (T.length !== last * 28) err(`PA_CLOSE 길이가 맞지 않음(${T.length} ≠ ${last * 28}): tools/close/build.py 를 다시 돌릴 것`);
+  else for (const n of Object.keys(num)) {
+    const w = num[n], seen = new Set(); let close = 0;
+    for (let i = 0; i < 14; i++) {
+      const c = T.substr((n - 1) * 28 + i * 2, 2), k = B64.indexOf(c[0]) * 64 + B64.indexOf(c[1]);
+      if (!k) continue;
+      const o = num[k];
+      if (!o) { err(`PA_CLOSE "${w.t}": 없는 단어 번호 ${k}`); continue; }
+      if (o === w || seen.has(k)) err(`PA_CLOSE "${w.t}": "${o.t}" 중복`);
+      if (o.key !== w.key) err(`PA_CLOSE "${w.t}": "${o.t}"의 품사나 난이도 묶음이 다름`);
+      if (not.has(w.t + " " + o.t) || o.m.some((m) => w.m.includes(m))) notes.push(`PA_CLOSE "${w.t}": "${o.t}"는 앱이 빼는 단어 → 보기 표를 다시 만들면 다른 단어로 채워진다`);
+      else if (i < 12) close++;
+      seen.add(k);
+    }
+    if (close < 6) err(`PA_CLOSE "${w.t}": 쓸 수 있는 가까운 단어가 ${close}개뿐`);
+  }
 }
 for (const k of ["look", "part", "kind"]) {
   if (!Array.isArray(HG[k])) { err(`PA_HANJA_GROUPS.${k} 없음`); continue; }

@@ -1,0 +1,685 @@
+# 예전에 "함께 내지 않기"로 둔 묶음. kin.txt나 more.txt에서 다른 칸에 둔 쌍은 그쪽을 따른다.
+begin open
+finish close
+stay live
+move carry
+think feel
+like want
+teach show tell
+ride drive
+hit kick
+choose take
+learn study
+take carry hold
+take catch
+take ride
+make build
+make cook
+see meet
+see understand
+see know
+see show
+look show
+speak tell
+call sing
+write use
+write wear
+finish stop
+stand stop
+turn change
+fix change
+catch hold
+catch ride
+draw pull
+leave go
+touch feel
+carry bring
+love like
+laugh smile
+hit play
+know understand
+new young
+happy lucky
+tired sleepy sick
+quiet soft
+ugly dirty
+sweet kind good cute
+warm kind
+cool fresh
+light thin
+empty free
+tall high big
+tall long
+small short
+light bright
+bright smart
+good kind right
+bad wrong poor
+beautiful pretty cute
+cold cool
+clean fresh
+new fresh
+hard strong
+sea beach
+afternoon day
+parent mother father
+man boy
+woman girl
+table desk
+song music
+subway train
+man person
+head hair
+morning breakfast
+lunch noon
+day noon
+night evening
+time hour
+paper newspaper
+child son daughter
+child baby boy girl
+protect save rescue
+save search
+improve develop
+describe explain
+describe express
+save obtain
+avoid escape
+avoid prevent
+defend prevent
+believe trust
+create produce invent
+divide share
+guess assume expect
+consider assume
+follow chase
+gather collect
+hide cover
+include contain
+join connect combine
+mix combine
+plan design
+reach arrive
+receive accept
+allow accept
+agree accept
+obtain receive
+obtain earn
+obtain achieve
+complete achieve
+reduce decline
+refuse decline deny
+replace exchange
+search explore examine
+decide judge
+lead guide
+measure calculate
+encourage support
+practice exercise
+ability power skill
+career experience position
+hobby interest
+purpose goal reason
+result effect
+habit custom
+culture tradition custom
+knowledge information
+benefit advantage
+value price
+community society
+condition situation
+trouble problem
+progress growth
+truth fact
+customer guest
+audience crowd
+duty responsibility
+power energy
+position job
+method process solution
+space area
+event accident festival
+mistake failure
+pain injury
+danger emergency
+behavior activity
+choice decision
+environment nature
+central important
+basic essential
+available possible
+important essential necessary
+different various
+afraid nervous
+alone lonely
+famous popular
+global international
+friendly gentle
+certain confident positive
+current modern
+fair equal
+similar equal
+useful convenient
+excellent perfect
+dangerous harmful
+public official
+impose assign allocate
+abandon neglect
+anticipate predict infer estimate
+assess estimate analyze
+interpret analyze
+inhibit interfere
+neglect overlook
+classify distinguish discriminate
+confront cope
+inhibit prohibit regulate
+advocate justify
+bias tendency
+empathy consensus
+bias stereotype
+innovation breakthrough
+deliberate voluntary arbitrary
+elaborate meticulous thorough
+adequate valid legitimate
+apparent superficial
+critical skeptical
+genuine legitimate
+inherent fundamental distinct
+infinite permanent
+fertile abundant
+indifferent neutral
+rational objective
+meticulous thorough precise
+precise elaborate
+substantial abundant sufficient
+apparent explicit distinct
+prevalent widespread dominant
+comprehensive widespread
+inherent innate genetic
+rigid harsh
+reliable plausible
+durable resilient
+neutral objective
+boil cook burn
+shout call cry speak
+miss lose
+drop throw
+bowl plate cup
+glass cup bottle
+toy game
+shirt clothes
+pocket bag
+sentence word letter story
+sunny warm hot bright
+recover improve
+hurry run
+drop fall
+wake sleep
+hang hold
+stomach heart
+special favorite
+exciting interesting funny
+wonderful good beautiful
+bitter sour
+weak sick small
+farm field garden
+ticket paper
+corner road
+observe notice discover examine
+attract invite
+interrupt prevent refuse
+organize manage plan prepare
+persuade encourage argue
+recommend suggest advise offer
+pretend cheat
+recover return survive
+reflect express
+translate explain
+attitude behavior feeling mood
+competition conflict festival event
+employee member customer
+equipment device machine instrument furniture
+experiment experience
+imagination idea memory
+justice law freedom
+length distance weight surface
+permission freedom choice
+religion tradition culture
+silence peace
+theory idea knowledge opinion
+treatment medicine
+violence crime attack
+bold brave confident
+creative curious
+disappointed sad
+independent alone private
+ordinary common average basic
+patient calm gentle
+rare strange special
+typical common average ordinary similar
+jealous curious
+persist insist
+educate preach
+tempt fascinate induce mislead
+abandon surrender yield
+conquer crush
+restrict regulate
+consult negotiate
+evolve emerge
+accumulate assemble
+acquire absorb
+isolate exclude
+refine enhance
+promote motivate urge
+cease terminate suspend prohibit inhibit restrict withdraw postpone
+diminish weaken undermine shrink deteriorate fade collapse spoil
+boost enhance promote reinforce accelerate expand foster stimulate
+construct establish assemble compose
+modify adjust convert transform revise refine evolve adapt reverse
+revive restore renew resume retrieve heal
+withdraw retreat surrender yield submit resign flee
+retain possess occupy sustain preserve retrieve persist
+donate contribute distribute assign allocate submit sacrifice devote
+devote commit specialize
+assert insist declare emphasize remark confess disclose convey clarify specify illustrate preach advocate
+disclose emerge
+criticize condemn insult offend
+fascinate impress worship entertain overwhelm
+disturb interfere intervene frustrate offend
+frustrate exhaust
+stare glance
+detect perceive trace investigate analyze diagnose verify
+invade conquer clash seize confront resist rebel violate
+seize occupy conquer exploit deprive
+submit surrender yield consent tolerate compromise
+endure tolerate persist sustain overcome cope
+consent adopt embrace absorb
+correspond resemble
+trigger induce motivate stimulate activate urge compel boost
+urge compel insist advocate impose
+activate resume establish
+educate instruct interpret foster
+instruct impose enforce regulate assign
+enforce implement execute regulate accomplish fulfill
+accomplish fulfill acquire
+merge integrate assemble embrace insert
+crush burst explode collapse scatter dissolve
+delete eliminate exclude abandon dismiss withdraw extract
+dismiss resign neglect
+descend collapse
+arrange classify allocate distribute adjust assemble
+consume exhaust exploit utilize absorb
+utilize exploit manipulate
+sue condemn violate
+transmit convey infect inherit distribute contribute
+derive originate infer extract emerge
+react correspond interact cope
+interact collaborate negotiate bargain reconcile
+contrast distinguish contradict discriminate
+attribute imply infer
+assure guarantee verify
+recruit nominate adopt
+relieve compensate heal
+mislead distort betray manipulate conceal exaggerate
+dominate conquer overwhelm overcome
+precede exceed anticipate
+rotate reverse
+specify define clarify
+possess inherit acquire occupy
+scatter distribute
+fulfill sustain
+sweep eliminate
+tension hostility
+mixture component
+democracy ideology autonomy
+monopoly privilege
+hypothesis prediction
+ethics integrity
+defect flaw deficit shortage absence disability
+shortage absence drought
+obstacle barrier limitation disability burden
+norm criterion ethics discipline conscience
+obligation burden discipline
+empathy sympathy mercy
+rage hostility revenge grief
+anxiety tension confusion chaos uncertainty
+grief tragedy
+prospect prediction destiny
+enthusiasm ambition impulse
+notion hypothesis assumption ideology perspective
+essence component ingredient mineral
+motive incentive impulse instinct
+expertise genius scholar profession insight
+significance emphasis priority
+equality unity harmony consensus stability
+diversity variation distinction
+trait distinction essence tendency instinct
+scandal controversy suspicion
+suspicion bias uncertainty
+fame dignity privilege
+objection controversy
+logic insight perspective
+tribe ancestor colony minority
+companion rival candidate
+summit slope horizon
+landscape horizon suburb habitat
+shelter habitat
+institution laboratory faculty regime embassy
+regime democracy emperor
+remedy prevention
+symptom epidemic addiction tumor phenomenon
+nightmare illusion
+myth miracle phenomenon
+scope proportion density fraction margin interval
+privacy autonomy
+ownership monopoly patent asset pension
+destruction explosion
+patience discipline
+verdict consensus compromise
+integrity conscience dignity loyalty
+guilt conscience
+expedition invasion
+inflation deficit
+nutrition ingredient
+monument sculpture heritage
+curriculum discipline
+hazard burden obstacle
+luxury privilege asset
+continuous durable permanent stable
+neat elegant modest
+noble elegant magnificent
+cautious reluctant
+anonymous obscure
+tense stiff
+scarce minimal
+moderate adequate sufficient
+occasional temporary
+accessible feasible compatible
+accidental arbitrary
+acute critical fatal urgent chronic intensive drastic
+ambitious eager desperate
+anxious tense sensitive desperate
+cautious meticulous thorough deliberate sensible skeptical suspicious
+suspicious skeptical uncertain
+conventional conservative
+delicate fragile subtle sensitive elaborate vulnerable
+desirable optimal beneficial adequate promising
+profitable beneficial productive competent functional
+distant indifferent
+divine sacred profound noble
+dull superficial trivial
+elegant magnificent divine delicate
+modest humble moderate mild
+enormous immense infinite tremendous substantial magnificent excessive
+excessive drastic tremendous
+ethical legitimate humble
+faint vague obscure subtle ambiguous invisible implicit
+fierce harsh hostile furious fatal
+foolish ignorant absurd
+frequent continuous chronic prevalent widespread permanent
+imaginary abstract subjective
+implicit indirect
+inferior trivial
+influential dominant critical crucial fundamental
+intimate mutual
+irrelevant indifferent distinct
+logical rational coherent systematic valid plausible
+mild moderate neutral
+minimal trivial
+miserable desperate harsh
+neat meticulous
+optional voluntary arbitrary
+prompt urgent temporary
+realistic feasible rational plausible
+sensible rational reliable competent
+shallow superficial
+sincere genuine profound
+stiff rigid stubborn sticky
+straightforward transparent explicit apparent
+systematic comprehensive thorough
+uncertain vague ambiguous unstable
+unstable vulnerable fragile temporary
+cognitive conscious
+controversial critical
+immune resilient
+passive reluctant indifferent
+primitive fundamental
+costly substantial
+tropical exotic
+oral eloquent
+optimistic promising
+sympathetic humble intimate
+selfish stubborn
+soothe alleviate mitigate
+avert obstruct thwart hinder deter
+aspire endeavor
+confiscate forfeit
+evict vacate
+unravel dismantle
+fabricate simulate
+scramble mingle
+immerse saturate
+denounce refute
+rehearse simulate
+compress curtail
+wither dwindle
+conserve perpetuate
+unleash exempt
+stifle compress
+alleviate mitigate dilute
+dwindle curtail deplete deduct erode
+impair degrade exacerbate afflict erode
+exacerbate intensify escalate
+amplify augment intensify inflate magnify escalate
+loathe shun denounce
+ridicule taunt denounce degrade humiliate persecute
+afflict inflict humiliate persecute oppress
+oppress subdue stifle curb overthrow
+banish deport evict oust alienate imprison
+oust overthrow
+confiscate plunder snatch salvage smuggle abduct procure
+abduct imprison captivate
+hinder obstruct thwart deter withhold refrain curb stifle
+forsake evade shun renounce
+evade shun deviate
+lure entice captivate incite elicit evoke
+divert deviate
+incite mobilize
+bestow endow entrust instill
+forfeit renounce revoke withhold exempt forsake
+revoke discard dismantle eradicate override refute
+discard eradicate extinguish dismantle vacate
+validate ratify ascertain
+diffuse disseminate propagate disperse radiate erupt unleash
+detach disperse dismantle deduct
+converge mobilize hoard
+conserve hoard procure withhold
+articulate allude profess reiterate
+profess denounce renounce
+lament rejoice commemorate
+envision ponder discern ascertain devise
+devise formulate fabricate
+ascertain discern pinpoint interrogate validate
+annex assimilate mingle overlap converge
+encompass entail embody
+implicate entail
+contend defy withstand overthrow avenge
+crave aspire yearn
+revere acclaim commemorate
+roam linger hover relocate inhabit navigate deviate
+ascend culminate erupt
+embark relocate navigate
+conspire tamper fabricate smuggle
+meddle mediate tamper interrogate
+indulge immerse
+perish wither erode succumb
+enlighten instill nurture
+instill inscribe immerse
+emulate simulate assimilate
+glare gaze skim frown
+snatch fling wield plunder
+omit disregard withhold
+overhaul redeem salvage
+exert endeavor wield
+perpetuate recur reiterate linger
+compress cram
+evaporate vacate dwindle
+scramble stagger hover
+gasp inhale
+transcend outweigh override
+astonish captivate
+endeavor contend
+heed ponder
+devour indulge
+unravel discern
+demise obituary
+nuance discrepancy disparity
+excavation archaeology relic
+heresy dissent
+grievance dissent
+homage prestige
+conjecture intuition
+inclination affinity
+maneuver hoax espionage
+accomplice adversary proponent acquaintance
+adversity ordeal hardship setback misfortune plight
+doom havoc peril menace demise downfall extinction
+turmoil unrest anarchy uprising havoc frenzy turbulence
+agony anguish remorse resentment disgust wrath grievance ordeal
+remorse disgrace stigma
+contempt disgust resentment wrath feud dissent sarcasm
+tyranny monarchy bureaucracy
+uprising dissent
+affinity devotion generosity fidelity patriotism homage
+anomaly discrepancy disparity rift
+rift feud dissent
+avalanche blizzard landslide blaze
+captivity segregation
+clergy monastery shrine
+compartment perimeter contour verge vicinity
+competence proficiency intellect
+stamina endurance resilience
+disposition temperament inclination
+aspiration whim greed vanity inclination
+conjecture misconception delusion prophecy
+rationale prerequisite creed
+prohibition curfew taboo quota segregation
+conquest supremacy dominance prestige nobility stature
+dictator tyrant
+famine deficiency
+delusion hypocrisy hoax misconception
+offspring infancy embryo
+puberty infancy
+equilibrium symmetry continuity
+erosion excavation
+espionage scrutiny
+etiquette humility generosity
+excerpt preface prose obituary
+anecdote fable folklore prophecy
+riddle paradox nuance
+paralysis pandemic insomnia parasite toxin
+plateau latitude
+loophole drawback setback
+solitude nostalgia
+nuisance menace chore
+pact truce reconciliation
+relic remnant residue rubble souvenir replica
+stronghold fortress
+upbringing etiquette
+banquet cuisine
+intuition intellect
+aspiration ascent
+dialect synonym
+disruption setback
+atrocity tyranny
+heresy creed
+inheritance livelihood
+daunting unbearable tedious
+futile negligible redundant
+radiant exquisite picturesque
+treacherous precarious
+tentative indefinite
+stale stagnant
+outgoing outspoken
+gracious lofty
+conditional hypothetical
+adamant relentless
+adept ingenious prudent
+admirable exemplary eminent sublime gracious exquisite impeccable
+affluent lavish extravagant lucrative lush
+ardent avid ecstatic vigorous
+archaic quaint stale shabby
+arid barren bleak sterile
+bleak dismal melancholy poignant wretched ominous
+shabby wretched dismal needy
+benevolent compassionate gracious selfless
+candid outspoken overt
+covert discreet cryptic illicit secluded
+cryptic elusive dubious opaque intricate
+dubious wary cynical
+timid daunting submissive frail
+wary vigilant attentive prudent conscientious discreet
+concise lucid
+conspicuous overt radiant audible
+compulsive impulsive repetitive
+impulsive frantic hectic abrupt erratic restless
+cunning sinister fraudulent treacherous smug
+fraudulent illicit immoral unjust
+immoral vulgar disgraceful obnoxious hideous grotesque
+defective deficient devoid
+deficient sparse negligible needy
+derogatory vulgar obnoxious cynical disgraceful
+detrimental malignant
+disposable redundant futile
+dormant stagnant sluggish
+eccentric grotesque quaint
+pivotal indispensable invaluable intrinsic utmost
+equitable impartial
+flawless impeccable immaculate seamless sleek
+fleeting transient sporadic intermittent abrupt tentative
+sporadic intermittent repetitive sparse
+perpetual irreversible indefinite relentless
+frail brittle
+hectic frantic preoccupied
+hypothetical improbable dubious
+expansive spacious
+exhaustive cumulative pervasive ubiquitous
+pervasive ubiquitous rampant
+irresistible invincible
+mediocre mundane nominal negligible bland
+numb oblivious preoccupied
+obnoxious unbearable
+ominous sinister
+lofty sublime solemn eminent
+serene solemn secluded
+simultaneous concurrent
+sturdy rugged vigorous
+submissive subordinate receptive tame
+sentimental melancholy poignant reminiscent
+triumphant smug ecstatic
+wholesome benign
+tedious repetitive mundane
+stringent restrictive authoritarian hierarchical
+unilateral authoritarian
+witty ingenious
+pertinent reminiscent
+conditional tentative
+agile vigorous
+coarse rugged vulgar
+intuitive impulsive
+elastic brittle
+anxious eager
+organ institution
+pursue trace
+enforce compel
+steep drastic
+avert evade
+disruption turmoil
+profound immense
+resist endure
+perspective prospect
+seize dominate
+intensive thorough
+acute sensitive
+avert divert
+grievance hardship

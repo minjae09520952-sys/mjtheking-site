@@ -402,6 +402,8 @@
   function norm(s) { return String(s || "").normalize("NFKC").toLowerCase().replace(/[\s.,·~!?'"()\-]/g, ""); }
   // 괄호 풀이를 뺀 핵심 뜻: "눈(신체)" → "눈". 입력 답은 이것과 같아도 정답.
   function core(s) { return norm(String(s || "").replace(/\([^)]*\)/g, "")); }
+  // TEST 보기에 보일 글: 괄호 풀이가 한 보기에만 붙어 있으면 티가 나므로 뺀다. 핵심 뜻이 같은 단어는 함께 나오지 않아 헷갈리지 않는다
+  function plain(s) { return String(s).replace(/\s*\([^)]*\)/g, "") || String(s); }
   // "~의 탓으로 돌리다"는 앞 조사까지 빼고 "탓으로 돌리다"라고 써도 정답
   function bare(s) { var t = String(s || ""); return /^~/.test(t) ? core(t.replace(/^~\s*(의|이|가|을|를|보다|에게|에|인)?\s*/, "")) : ""; }
   function sameAnswer(a, typed) { var n = norm(typed); return !!n && (norm(a) === n || core(a) === n || bare(a) === n); }
@@ -727,10 +729,10 @@
     return p;
   }
   /* ── 오답 보기 ──
-   * 영어: 같은 품사(pos)에서 뜻이 이어지는 단어(PA_KIN)부터 고른다. 한자: 헷갈리는 글자(PA_HANJA_GROUPS)부터 고른다.
+   * 영어: 단어마다 뜻이 가장 가까운 단어 12개(PA_CLOSE)에서 고르고, 철자가 닮은 단어를 가끔 섞는다. 한자: 헷갈리는 글자(PA_HANJA_GROUPS)부터 고른다.
    * 두 과목 모두 정답이 둘이 되는 보기는 넣지 않는다:
    *  - 허용 뜻이 겹치는 단어 (예: "해" → year / sun)
-   *  - 뜻이 가까워 둘 다 맞다고 볼 수 있는 단어 (PA_NEAR, 예: suggest / offer)
+   *  - 뜻이 가까워 둘 다 맞다고 볼 수 있는 단어 (PA_NOT, PA_SAME, 예: suggest / recommend)
    * 이 구역은 tools/check-problems.js 가 그대로 떼어 내 모든 단어로 돌려 본다. */
   var POS = Object.create(null), MEANS = Object.create(null);
   DATA.forEach(function (s) { s.words.forEach(function (w) {
@@ -738,25 +740,28 @@
     MEANS[w.id] = [w.meaning].concat(w.alt || [], w.also || []).map(core);
   }); });
   function sharesMeaning(a, b) { var x = MEANS[a.id], y = MEANS[b.id]; return x.some(function (m) { return y.indexOf(m) >= 0; }); }
-  var NEAR = Object.create(null);
-  (window.PA_NEAR || []).forEach(function (g) { g.forEach(function (x) { g.forEach(function (y) { if (x !== y) (NEAR[x] || (NEAR[x] = Object.create(null)))[y] = 1; }); }); });
-  // 영어 보기 묶음(PA_KIN): KIN[단어][다른 단어] = 함께 있는 묶음 수. 같은 칸(비슷한 말)이거나 PA_NOT이면 함께 내지 않는다
-  var KIN = Object.create(null), NOT = Object.create(null);
-  function pairAdd(m, x, y) { if (x !== y) { var r = m[x] || (m[x] = Object.create(null)); r[y] = (r[y] || 0) + 1; } }
-  function allPairs(m, ws) { ws.forEach(function (x) { ws.forEach(function (y) { pairAdd(m, x, y); }); }); }
-  (window.PA_NOT || []).forEach(function (g) { allPairs(NOT, g.split(" ")); });
-  (window.PA_KIN || []).forEach(function (g) {
-    var cells = g.split("|").map(function (c) { return c.split(" "); });
-    cells.forEach(function (a, i) { allPairs(NOT, a); cells.forEach(function (b, j) { if (i !== j) a.forEach(function (x) { b.forEach(function (y) { pairAdd(KIN, x, y); }); }); }); });
+  var NOT = Object.create(null);
+  (window.PA_SAME || []).concat(window.PA_NOT || []).forEach(function (g) {
+    var ws = g.split(" ");
+    ws.forEach(function (x) { ws.forEach(function (y) { if (x !== y) (NOT[x] || (NOT[x] = Object.create(null)))[y] = 1; }); });
   });
-  function kinOf(a, b) { return (KIN[a.term] && KIN[a.term][b.term]) || 0; }
-  function isNear(a, b) { return !!(NOT[a.term] && NOT[a.term][b.term]) || (!kinOf(a, b) && !!(NEAR[a.term] && NEAR[a.term][b.term])); }
-  // 철자가 닮은 정도 0~1 (이어진 두 글자가 겹치는 비율). adapt / adopt처럼 정확히 외워야 구별되는 단어를 섞기 위한 것
-  function spellAlike(a, b) {
-    function bi(s) { var o = []; s = "^" + s + "$"; for (var i = 0; i < s.length - 1; i++) o.push(s.substr(i, 2)); return o; }
-    var x = bi(a), y = bi(b), n = 0, total = x.length + y.length;
-    x.forEach(function (g) { var i = y.indexOf(g); if (i >= 0) { n++; y.splice(i, 1); } });
-    return 2 * n / total;
+  function isNear(a, b) { return !!(NOT[a.term] && NOT[a.term][b.term]); }
+  // 적은 영어 단어에도 같은 뜻이 있으면 그 단어 (뜻 → 영어 RECALL에서 "만들다"에 create를 적은 경우)
+  function sameMeaningWord(typed, meaning) {
+    var n = norm(typed), m = core(meaning), f = null;
+    DATA.some(function (s) { return s.subject === "ENG" && s.words.some(function (w) { if (norm(w.term) !== n) return false; f = MEANS[w.id].indexOf(m) >= 0 ? w : null; return true; }); });
+    return f;
+  }
+  // 보기 표(PA_CLOSE) 읽기: 단어 번호 순서로 28글자씩, 두 글자가 단어 번호 하나. 앞 12개는 뜻이 가까운 순서, 뒤 2개는 철자가 닮은 단어
+  var CLOSE_N = 12, CLOSE_LIKE = 2, B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-", BY_NUM = Object.create(null);
+  DATA.forEach(function (s) { if (s.subject === "ENG") s.words.forEach(function (w) { BY_NUM[+w.id.slice(6)] = w; }); });
+  function closeWords(w) {
+    var at = (+w.id.slice(6) - 1) * (CLOSE_N + CLOSE_LIKE) * 2, code = String(window.PA_CLOSE || "").substr(at, (CLOSE_N + CLOSE_LIKE) * 2), out = [];
+    for (var i = 0; i < CLOSE_N + CLOSE_LIKE; i++) {
+      var o = BY_NUM[B64.indexOf(code.charAt(i * 2)) * 64 + B64.indexOf(code.charAt(i * 2 + 1))];
+      if (o && o !== w) out.push({ w: o, rank: i, like: i >= CLOSE_N });
+    }
+    return out;
   }
 
   // 한자 묶음: look 모양이 많이 닮음 · part 같은 부분을 가짐 · kind 뜻이 같은 갈래
@@ -790,32 +795,32 @@
   }
   function distractors(set, w, dir, answer) {
     if (set.subject === "HNJ") return hanjaDistractors(set, w, dir, answer);
-    /* 영어: 같은 품사에서, 뜻이 이어지는 단어(PA_KIN)를 먼저 고르고 철자가 닮은 단어를 가끔 섞는다.
-     * 난이도는 A·B끼리, C·D끼리만 섞는다. 마지막 무작위 값은 매번 조금씩 다른 보기가 나오게 한다. */
-    var pos = POS[w.id], band = LV[set.level] >> 1, cands = [];
-    DATA.forEach(function (s) {
-      if (s.subject !== set.subject || LV[s.level] >> 1 !== band) return;
-      s.words.forEach(function (o) {
-        if (o.id === w.id || POS[o.id] !== pos || sharesMeaning(o, w) || isNear(o, w)) return;
-        var k = kinOf(o, w), like = band || dir === "R" ? spellAlike(o.term, w.term) : 0;   // 쉬운 단어의 뜻 고르기에서는 철자만 닮은 보기가 엉뚱해 보인다
-        cands.push({ w: o, v: dir === "F" ? o.meaning : o.term, kin: k,
-          sc: (k ? 4 + Math.min(k - 1, 3) : 0) + (like >= .6 ? like * 7 : 0) + (s.level === set.level ? .3 : 0) + Math.random() * 2.2 });
-      });
+    // 영어: 가까운 단어일수록 자주 나오되, 무작위 값을 더해 풀 때마다 보기가 조금씩 달라지게 한다
+    function usable(o) { return o.id !== w.id && POS[o.id] === POS[w.id] && !sharesMeaning(o, w) && !isNear(o, w); }
+    function val(o) { return dir === "F" ? o.meaning : o.term; }
+    var out = [], easy = LV[set.level] < 2, cands = closeWords(w).filter(function (c) {
+      return usable(c.w) && !(c.like && easy && dir === "F");   // 쉬운 단어의 뜻 고르기에서는 철자만 닮은 보기가 엉뚱해 보인다
     });
+    // 모양이나 난이도만 보고 지울 수 없게: 같은 난이도의 단어를 조금 더 고르고, 정답이 긴 뜻("가만히 못 있는")이면 보기도 긴 것을 더 고른다
+    var gap = dir === "F" && /\s/.test(answer);
+    function fit(o) { return (WORD_SET[o.id].level === set.level ? .8 : 0) + (gap && /\s/.test(o.meaning) ? .8 : 0); }
+    cands.forEach(function (c) { c.sc = (c.like ? (easy ? 1 : 1.7) : (CLOSE_N - c.rank) * .2) + fit(c.w) + Math.random() * 2.4; });
     cands.sort(function (a, b) { return b.sc - a.sc; });
-    var out = [], strange = 0;
-    function pick(loose) {
-      cands.forEach(function (c) {
-        if (out.length >= 3 || out.indexOf(c) >= 0 || norm(c.v) === norm(answer)) return;
-        if (out.some(function (x) { return norm(x.v) === norm(c.v); })) return;
-        // 오답끼리 뜻이 같으면 "둘 다 아니겠지" 하고 지울 수 있으므로 피한다. 뜻이 이어지지 않는 단어는 하나까지만.
-        if (!loose && (out.some(function (x) { return sharesMeaning(x.w, c.w) || isNear(x.w, c.w); }) || (!c.kin && strange))) return;
-        if (!c.kin) strange++;
-        out.push(c);
-      });
+    function add(c, loose) {
+      if (out.length >= 3 || out.some(function (x) { return x.w === c.w || norm(val(x.w)) === norm(val(c.w)); }) || norm(val(c.w)) === norm(answer)) return;
+      // 오답끼리 뜻이 같으면 "둘 다 아니겠지" 하고 지울 수 있으므로 피한다. 철자만 닮은 단어는 하나까지만.
+      if (!loose && out.some(function (x) { return sharesMeaning(x.w, c.w) || isNear(x.w, c.w) || (x.like && c.like); })) return;
+      out.push(c);
     }
-    pick(false); if (out.length < 3) pick(true);
-    return out.map(function (c) { return c.v; });
+    cands.forEach(function (c) { add(c); });
+    cands.forEach(function (c) { add(c, true); });
+    // 표에 없는 새 단어: 같은 품사, 비슷한 난이도에서 채운다
+    if (out.length < 3) {
+      var rest = [];
+      DATA.forEach(function (s) { if (s.subject === set.subject && LV[s.level] >> 1 === LV[set.level] >> 1) s.words.forEach(function (o) { if (usable(o)) rest.push({ w: o }); }); });
+      shuffle(rest).forEach(function (c) { add(c); });
+    }
+    return out.map(function (c) { return val(c.w); });
   }
   function buildQueue(set, opts) {
     var base = opts.wordIds ? (set ? set.words.filter(function (w) { return opts.wordIds.indexOf(w.id) >= 0; })
@@ -844,7 +849,7 @@
   }
   /* 스크롤 자리: 새로 들어온 화면은 맨 위, 뒤로 가기로 돌아온 화면은 보던 자리, 같은 화면을 다시 그릴 때(동기화 등)는 그대로.
    * 방문 기록의 칸마다 이름표(paKey)를 붙여 구별한다. */
-  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false, routeN = 0;
+  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false, routeN = 0, drawnDay = "";
   try { history.scrollRestoration = "manual"; } catch (e) {}
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
@@ -858,7 +863,7 @@
     if (h[0] === "set" && h[1]) h[1] = h[1].toUpperCase();
     if (h[0] === "review" && h[2]) h[2] = h[2].toUpperCase();
     notFound = false;
-    var turn = ++routeN;
+    var turn = ++routeN; drawnDay = dayKey(new Date());
     markNav(h[0]);
     if (h[0] !== "record") paperOpen = false;
     document.documentElement.classList.toggle("in-play", h[0] === "play");   // 푸는 중에는 아래 약관 줄을 숨긴다
@@ -890,6 +895,24 @@
     document.title = pageTitle(h);
   }
   window.addEventListener("hashchange", route);
+  /* 홈 화면 앱이나 켜 둔 탭은 며칠씩 그대로 남아 있다. 다시 볼 때
+   *  - 날짜가 바뀌었으면 화면을 다시 그린다 (TODAY·오늘 복습이 어제 것으로 남지 않게)
+   *  - 사이트가 새로 올라와 있으면 새로 연다 (한 시간에 한 번만 확인)
+   * 문제를 풀거나 로그인하는 중, 확인 창이 떠 있을 때는 하지 않는다. */
+  var MY_VER = (function () { var e = document.querySelector('script[src*="js/app.js"]'), m = e && /\?v=([\w-]+)/.exec(e.src); return m ? m[1] : ""; })(), verAt = Date.now();
+  function calm() { return storageReady && document.visibilityState === "visible" && /^(#\/?(problems|set|record|review|result)\b|#\/?$|$)/.test(location.hash) && !$(".ask-backdrop"); }
+  function wake() {
+    if (!calm()) return;
+    if (drawnDay && drawnDay !== dayKey(new Date())) route();
+    if (!MY_VER || !window.fetch || Date.now() - verAt < (window.PA_VER_MS || 3600000)) return;
+    verAt = Date.now();
+    fetch(location.pathname, { cache: "no-cache" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) {
+      var m = /js\/app\.js\?v=([\w-]+)/.exec(t);
+      if (m && m[1] !== MY_VER && calm() && !syncing && !dirty.records.length && !dirty.sessions.length) location.reload();
+    }).catch(function () {});
+  }
+  document.addEventListener("visibilitychange", wake);
+  window.addEventListener("focus", wake);
   // B28: 화면마다 탭 제목 (방문 기록에서도 구별되도록)
   function pageTitle(h) {
     var T = {
@@ -1398,12 +1421,13 @@
         // 답을 입력했으면 이 문제를 보고 누른 것이 분명하므로 잠금 없이 바로 확인한다
         if (revealed || busy || !input.isConnected || !(typed ? still() : ready())) return; revealed = true; $("#skip").disabled = true;
         var match = typed && p.accepted.some(function (a) { return sameAnswer(a, typed); });
+        var twin = typed && !match && p.answerKind === "en" ? sameMeaningWord(typed, p.prompt) : null;
         input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
         $("#act").outerHTML =
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
             (p.accepted.length > 1 ? '<div class="sub">이것도 정답: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
-            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : '입력한 답이 정답과 다릅니다.<br>' + (TOUCH ? '오타이거나 뜻이 맞으면 맞음을 고르세요.' : '오타이거나 뜻이 맞으면 1, 틀렸으면 2를 누르세요.')) + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : twin ? '입력한 <b>' + esc(twin.term) + '</b>에도 같은 뜻이 있습니다.<br>맞음을 골라도 됩니다.' : '입력한 답이 정답과 다릅니다.<br>' + (TOUCH ? '오타이거나 뜻이 맞으면 맞음을 고르세요.' : '오타이거나 뜻이 맞으면 1, 틀렸으면 2를 누르세요.')) + '</div>' : '') +
             '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
               '<button class="btn" id="right">맞음 <span class="key">1</span></button>' +   // 왼쪽부터 1, 2
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
@@ -1446,7 +1470,7 @@
         '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + (here && here.result === "skipped" ? '<br>앞서 건너뛴 문제입니다.' : '') + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
           var was = here && here.result !== "skipped" && here.userAnswer === c;   // 돌아왔을 때 앞서 고른 답 표시
-          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
+          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(p.answerKind === "ko" ? plain(c) : c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
         }).join("") + '</div>';
       var pick = function (i) {
         var c = p.choices[i]; if (c == null || busy || !ready()) return;

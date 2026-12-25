@@ -1,0 +1,404 @@
+# 단어: 묶음(kin.txt)에는 없지만 보기로 좋은 단어. 양쪽 모두에 적용된다.
+#1N
+clock: time hour minute machine device
+game: victory competition
+test: result experiment example method
+homework: math job
+mirror: glass wall picture bathroom paper
+pilot: airplane ship
+stone: glass wall hill
+field: area space
+pencil: paper knife
+ring: finger hand
+volunteer: army nurse duty teacher
+king: uncle brother son father
+journey: experience road train story
+instrument: voice wind
+crowd: police
+childhood: child mother father boy girl
+mood: behavior situation
+permission: decision government reason
+#1V
+smile: look touch
+hurry: wait go come
+wake: fall come turn
+burn: destroy die
+marry: love decide choose leave
+chase: turn drive
+connect: communicate build create
+decorate: bake celebrate prepare
+graduate: teach study learn
+invent: introduce learn explain
+praise: respect mention
+pray: listen celebrate forgive cry sit
+interrupt: cancel delay
+#1A
+sleepy: lonely quiet lazy sad
+loud: angry funny rude boring
+round: full big long short
+ancient: famous common different similar natural complex
+calm: confident cool cheerful nervous angry warm
+lazy: tired lonely boring hungry sleepy
+cruel: ugly dangerous sad
+electric: light heavy
+guilty: serious
+#2N
+bias: hostility disparity resentment hypocrisy confusion guilt
+obstacle: prerequisite adversary
+barrier: perimeter segregation
+breakthrough: compromise obstacle consensus pact
+criterion: limitation symptom logic hypothesis
+destiny: conscience ambition essence
+habitat: erosion
+innovation: expertise competence emphasis
+institution: scholar profession curriculum heritage
+motive: suspicion revenge greed guilt ideology bias
+hazard: prevention
+embassy: departure vicinity regime perimeter espionage
+disability: pension stigma
+prediction: accuracy
+privacy: integrity privilege dignity ethics
+departure: absence demise confusion
+distinction: significance emphasis trait privilege
+profession: ethics expertise institution faculty psychology
+emperor: monarchy colony ancestor
+interval: symmetry variation
+mineral: deficiency ingredient
+limitation: scope prohibition criterion
+destination: paradise vicinity
+organ: surgeon paralysis
+architect: landscape monument facade sculpture
+nerve: toxin paralysis defect anxiety
+colony: conquest invasion
+companion: scholar
+expedition: glacier
+revenge: rage wrath sympathy motive greed grief
+rival: feud dominance
+emission: residue
+objection: rationale
+prospect: uncertainty obstacle setback
+inflation: stability uncertainty unrest
+fame: longevity ambition profession
+variation: tendency trait component
+orbit: ascent
+scope: significance perspective
+slope: erosion trajectory
+patent: privilege
+shelter: vicinity
+vacuum: cavity chaos
+paradise: solitude
+infant: nutrition
+absence: uncertainty
+verdict: guilt conscience
+norm: notion stereotype
+surgeon: profession tumor laboratory
+stigma: guilt stereotype segregation taboo
+rubble: explosion shelter
+vanity: ambition
+creed: conscience
+hoax: myth misconception
+nuance: insight
+souvenir: novelty
+paralysis: anxiety
+wrinkle: drawback symptom
+anomaly: paradox phenomenon
+drawback: symptom discrepancy
+humidity: density
+erosion: disruption
+affinity: trait
+curfew: dusk truce
+maze: perimeter nightmare
+upbringing: temperament hardship curriculum profession stereotype
+residue: odor
+trajectory: ascent turbulence accuracy prediction
+attire: etiquette ritual novelty
+insomnia: anxiety
+novelty: nostalgia genre anomaly impulse
+vicinity: fortress
+taboo: segregation controversy
+etiquette: hygiene privacy
+endurance: longevity
+proponent: scholar
+deficiency: symptom metabolism toxin
+ascent: slope summit plateau
+atrocity: tragedy remorse
+stature: ambition intellect stamina
+longevity: stamina resilience diversity
+solitude: illusion
+turbulence: tension uncertainty anxiety
+dialect: variation
+abyss: chaos agony
+maneuver: orbit ascent trajectory
+compartment: cavity
+grievance: remedy anguish
+chore: hardship obstacle
+fidelity: insight diversity obligation
+tyrant: tyranny regime anarchy menace downfall
+perimeter: facade slope suburb
+disparity: bias
+rift: tension resentment unrest
+cuisine: folklore mixture heritage
+menace: epidemic tyranny hostility
+ransom: ordeal
+contour: symmetry trajectory equilibrium
+dissent: democracy contempt tyranny conscience
+segregation: prohibition
+adversary: menace hostility
+bureaucracy: burden
+dictator: regime tyranny monarchy uprising downfall
+odor: symptom
+discrepancy: confusion
+feud: tension rage
+heresy: hypocrisy contempt
+livelihood: plight habitat
+obituary: anecdote funeral
+funeral: obituary
+#2V
+accumulate: consume redeem absorb
+advocate: promote urge pursue
+collapse: avert revive restore trigger
+neglect: endure alleviate justify
+yield: estimate predict guarantee extract
+accompany: arrange
+assign: classify specify define modify
+compose: rehearse devote
+convert: acquire absorb assimilate integrate
+derive: imply correspond distinguish
+substitute: omit extract
+renew: suspend revoke terminate expand cease
+sweep: seize dominate
+delete: modify retrieve
+worship: preach sacrifice profess rejoice refrain
+scatter: devour
+recruit: lure motivate educate retain exploit infiltrate
+retain: acquire expand restore enhance
+trace: distinguish
+activate: inhibit interact detect modify regulate
+sacrifice: preserve fulfill endure justify redeem
+retreat: abandon
+bargain: lure retreat surrender
+spoil: disturb frustrate hinder salvage
+merge: acquire expand transform modify
+drift: evolve fade
+resemble: evoke simulate inhabit
+originate: correspond terminate converge
+clash: erupt crush burst
+glow: glare evoke
+remark: insult criticize ridicule denounce contradict
+dissolve: resign dismiss weaken
+nominate: declare
+exhaust: utilize
+arrange: negotiate
+crush: oust rebel subdue curb
+foster: establish enhance expand adopt preserve undermine
+sue: compensate contend discriminate
+specialize: utilize collaborate classify distinguish
+rebel: flee negotiate
+endow: nurture
+stagger: wither starve
+outweigh: diminish entail hinder magnify
+transcend: embody define blur distinguish
+articulate: embody perceive formulate interpret
+meddle: oppress tolerate hesitate indulge disturb
+entail: imply contemplate justify inflict
+omit: allude
+saturate: degrade magnify amplify deplete
+deviate: contradict adhere revise modify
+fling: immerse indulge
+inscribe: bestow assign omit
+entrust: betray enlighten collaborate
+disperse: subdue
+disseminate: formulate fabricate educate validate analyze
+discard: extract adjust
+detach: insulate rotate assimilate
+censor: delete
+diffuse: magnify
+abound: persist linger roam mingle
+roam: inhabit mingle starve
+plunder: imprison neglect
+scramble: avert retrieve assemble
+adorn: resemble glow captivate
+deduct: exempt incur exceed forfeit compensate donate
+inflate: manipulate distort conceal
+contend: undermine justify dismiss
+amplify: degrade propagate mitigate transmit distort activate
+overhaul: implement salvage
+exert: urge resist intensify sustain
+flatter: behave oppress
+perpetuate: exacerbate reinforce validate undermine
+encompass: expand integrate define
+wield: possess retain assert
+blur: distort distinguish overlap
+evoke: convey embody illustrate allude contrast
+unravel: emerge reconcile fade
+hoard: donate
+salvage: revive resume preserve
+shun: succumb
+profess: betray instill adhere
+inhale: compress
+navigate: adapt discern analyze retrieve
+incur: inflict exceed mitigate compensate
+revere: yearn profess
+mediate: avert cease
+divert: mobilize deprive mislead thwart seize
+embody: convey define emulate
+dismantle: abandon implement eliminate confiscate
+inhabit: dominate consume possess
+rehearse: refine assemble execute
+eradicate: curb isolate thwart mobilize conquer mitigate
+withstand: absorb inflict overcome cope adapt
+crave: tempt
+skim: absorb dilute divert
+emulate: impress aspire adapt transform
+tamper: obstruct implicate hinder thwart
+glare: ridicule
+allude: implicate
+obstruct: frustrate mislead undermine impair violate
+commemorate: culminate sacrifice denounce adorn
+assimilate: immerse propagate classify
+magnify: exacerbate distort impair mitigate illustrate
+subdue: extinguish frustrate oust humiliate isolate
+shrug: soothe
+frown: profess
+redeem: allocate forfeit
+extinguish: mitigate conserve salvage
+#2A
+elaborate: lavish elegant ornamental ingenious extravagant
+apparent: deliberate inevitable genuine subtle profound
+genuine: profound fundamental realistic durable
+inherent: ethical profound subtle implicit subjective
+mandatory: stringent restrictive comprehensive
+widespread: systematic excessive substantial
+prevalent: archaic restrictive
+anonymous: reliable suspicious
+competent: attentive conscientious prudent
+domestic: stagnant profitable stable
+drastic: inevitable unilateral irreversible stringent
+harsh: stiff hostile unjust mild
+infinite: logical optimal continuous imaginary
+mutual: sincere genuine beneficial
+neutral: stable passive ambiguous transparent cautious
+optimal: feasible rational objective precise minimal
+sensitive: critical controversial suspicious reluctant anxious
+superficial: subtle profound conscious cynical sentimental
+accessible: feasible spacious reliable desirable
+prompt: reluctant cautious thorough adequate eager
+profitable: productive stable feasible promising resilient
+horizontal: continuous
+passive: sympathetic discreet immune
+tremendous: profound inherent widespread
+exotic: ornamental lush elegant extravagant culinary
+informal: intensive
+intimate: candid discreet spacious
+productive: beneficial fertile intensive stable promising
+costly: futile tedious daunting drastic
+sticky: dense
+indirect: partial subtle sporadic
+ethical: rational profound pragmatic objective
+mild: acute chronic sluggish vigorous subtle
+imaginary: invisible exotic mundane abstract
+desirable: feasible sensible realistic productive detrimental
+divine: benevolent infinite
+urgent: diplomatic controversial
+distant: faint obscure imaginary
+invisible: ubiquitous vulnerable
+conventional: reliable realistic straightforward identical
+moderate: conservative pragmatic influential cautious optimistic
+suspicious: vigilant reluctant fraudulent
+ambitious: promising comprehensive realistic costly vigorous
+partial: temporary unilateral conditional continuous comprehensive
+portable: ubiquitous conventional
+artificial: elaborate intricate functional sterile
+stiff: fierce steep
+optional: redundant compatible conventional accessible
+hideous: disgraceful
+immaculate: sacred perpetual
+indefinite: arbitrary unilateral partial
+outgoing: conservative outspoken authoritarian pragmatic promising cautious
+numb: unbearable
+treacherous: unstable desperate erratic adept miserable
+dubious: fraudulent irrelevant controversial absurd legitimate
+sterile: opaque
+irresistible: absurd
+sentimental: eccentric trivial witty cynical straightforward
+detrimental: negligible irreversible unjust excessive
+daunting: monumental ambitious immense crucial
+complementary: beneficial functional optimal coherent
+transient: nocturnal passive negligible
+prolific: influential contemporary avid
+conditional: unilateral implicit explicit
+equitable: rational adequate transparent stable
+bleak: optimistic miserable uncertain precarious shabby dull
+audible: ominous
+oblivious: mundane irrelevant
+adamant: skeptical outspoken optimistic wary reluctant
+nominal: intrinsic minimal substantial
+pertinent: ambiguous conclusive concise precise trivial
+illiterate: indifferent needy
+submissive: indifferent attentive
+ubiquitous: obscure conspicuous
+sluggish: resilient tame timid dismal cautious
+nocturnal: conspicuous exotic restless
+overdue: partial tentative promising
+outspoken: ardent conservative influential skeptical authoritarian fierce
+benevolent: corrupt subordinate indifferent attentive
+hierarchical: rigid cohesive rational intuitive
+stagnant: dismal dormant mediocre resilient stable
+conspicuous: excessive exemplary extravagant
+unilateral: irreversible abrupt
+dismal: mediocre precarious uncertain shabby
+pervasive: overt profound systematic subtle ominous chronic
+wretched: disgraceful mediocre unbearable precarious
+compulsive: repetitive chronic obnoxious selfish avid
+avid: prolific outspoken adept skeptical
+redundant: costly logical voluntary
+sensational: improbable absurd
+cohesive: resilient sturdy seamless functional
+intrinsic: subjective negligible functional
+frail: timid anxious
+needy: vulnerable desperate
+extravagant: elegant eccentric exquisite ambitious
+deficient: vulnerable unstable immune
+populous: affluent arid
+sublime: melancholy poignant absurd
+ornamental: lush intricate
+mediocre: indifferent miserable sluggish
+dormant: obscure
+expansive: elegant ambitious picturesque restrictive
+irreversible: profound
+lucrative: promising illicit dubious ambitious
+elusive: improbable obscure daunting futile fleeting
+affluent: desirable vulnerable accessible
+exquisite: intricate impeccable subtle admirable
+pivotal: influential uncertain controversial
+stringent: adequate voluntary thorough
+covert: illicit sensitive sinister
+culinary: contemporary medieval sublime celestial ornamental
+impartial: competent transparent thorough reliable
+illicit: rampant
+eminent: eccentric contemporary controversial
+lucid: eloquent witty candid realistic meticulous
+spacious: elegant shabby sleek intimate sturdy
+frantic: desperate furious anxious futile relentless
+ardent: adamant eloquent skeptical
+seamless: transparent intricate elastic continuous
+rampant: excessive corrupt chronic relentless
+flawless: exquisite meticulous
+vigilant: anxious preoccupied vigorous
+archaic: vulgar distinct
+solemn: poignant triumphant sincere eloquent
+overt: subtle implicit deliberate cynical ambiguous subconscious
+wholesome: humble bland gracious sentimental
+utmost: sincere vigilant
+derogatory: ambiguous vague
+concurrent: cognitive logical
+defective: immune
+reminiscent: quaint ominous exquisite subtle
+monumental: abstract intricate
+ominous: cryptic poignant faint subtle uncertain
+triumphant: ominous bleak promising invincible
+subordinate: competent corrupt
+fleeting: poignant faint melancholy irresistible
+devoid: irrelevant mundane oblivious bland superficial
+unbearable: miserable grotesque
+coarse: shallow dense
