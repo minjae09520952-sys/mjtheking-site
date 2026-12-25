@@ -6,7 +6,7 @@
  * 검사 항목
  *  1. 보기가 정확히 4개, 서로 다르고, 정답이 한 번만 들어 있음
  *  2. 오답 보기의 단어가 정답과 뜻이 겹치거나(허용 뜻), 뜻이 가까운 묶음(PA_NEAR)에 함께 있지 않음 → 정답이 둘이 되지 않음
- *  3. 영어: 오답 보기가 정답과 같은 품사·같은 난이도
+ *  3. 영어: 오답 보기가 정답과 같은 품사이고 난이도 묶음(A·B / C·D)이 같음. 뜻이 이어지는 보기(PA_KIN)가 2개 이상
  *  4. 한자: 보기 3개가 모두 관련 없는 글자인 경우(너무 쉬운 문제)를 센다
  */
 "use strict";
@@ -25,10 +25,10 @@ const body = `
   DATA.forEach(function (s) { s.words.forEach(function (w) { WORDS[w.id] = w; WORD_SET[w.id] = s; }); });
   ${["shuffle", "norm", "core"].map(fn).join("\n")}
   ${cut("/* ── Problem building", "/* ── Router")}
-  return { DATA, WORDS, WORD_SET, POS, HJ_LOOK, HJ_PART, HJ_KIND, buildQueue, sharesMeaning, isNear, hjShare, hjEums };`;
+  return { DATA, WORDS, WORD_SET, POS, HJ_LOOK, HJ_PART, HJ_KIND, buildQueue, sharesMeaning, isNear, kinOf, spellAlike, LV, hjShare, hjEums };`;
 const A = new Function("window", body)(window);
 
-const errors = [], easy = {}; let made = 0;
+const errors = [], easy = {}; let made = 0, kinN = 0, likeN = 0, restN = 0;
 const byTerm = { ENG: {}, HNJ: {} }, byMean = { ENG: {}, HNJ: {} };
 A.DATA.forEach((s) => s.words.forEach((w) => { byTerm[s.subject][w.term] = w; byMean[s.subject][w.meaning] = w; }));
 for (const s of A.DATA) for (const dir of ["F", "R"]) for (let r = 0; r < REP; r++) {
@@ -47,10 +47,12 @@ for (const s of A.DATA) for (const dir of ["F", "R"]) for (let r = 0; r < REP; r
       if (A.isNear(o, w)) errors.push(`${at}: 보기 "${c}"(${o.term})가 정답과 뜻이 가까움`);
       if (s.subject === "ENG") {
         if (A.POS[o.id] !== A.POS[w.id]) errors.push(`${at}: 보기 "${c}"의 품사가 다름`);
-        if (A.WORD_SET[o.id].level !== s.level) errors.push(`${at}: 보기 "${c}"의 난이도가 다름`);
+        if (A.LV[A.WORD_SET[o.id].level] >> 1 !== A.LV[s.level] >> 1) errors.push(`${at}: 보기 "${c}"의 난이도 묶음이 다름`);
+        if (A.kinOf(o, w)) { related++; kinN++; } else if (A.spellAlike(o.term, w.term) >= .6) likeN++; else restN++;
       } else if (A.hjShare(A.HJ_LOOK, w.term, o.term) || A.hjShare(A.HJ_PART, w.term, o.term) || A.hjShare(A.HJ_KIND, w.term, o.term) || o.hun === w.hun ||
         A.hjEums(o).some((e) => A.hjEums(w).includes(e))) related++;
     }
+    if (s.subject === "ENG" && related < 2) errors.push(`${at}: 뜻이 이어지는 보기가 ${related}개뿐 (${p.choices})`);
     if (s.subject === "HNJ" && related < 3) { const k = w.term + dir; easy[k] = (easy[k] || 0) + 1; }
     if (show.includes(w.term) && r < 3) console.log(`${at}: ${p.prompt} → [${p.answer}] ${p.choices.filter((c) => c !== p.answer).join(" / ")}`);
   }
@@ -58,4 +60,6 @@ for (const s of A.DATA) for (const dir of ["F", "R"]) for (let r = 0; r < REP; r
 if (errors.length) { console.error([...new Set(errors)].slice(0, 60).map((e) => "✗ " + e).join("\n")); console.error(`\n오류 ${new Set(errors).size}종 (문제 ${made}개 중)`); process.exit(1); }
 const ez = Object.entries(easy).filter(([, n]) => n >= REP / 2).map(([k]) => k);
 if (ez.length) console.log(`참고: 관련 있는 보기가 3개 미만으로 자주 나오는 한자 ${ez.length}개: ${ez.join(" ")}`);
+const pct = (n) => (100 * n / (kinN + likeN + restN)).toFixed(1) + "%";
+console.log(`영어 오답 보기: 뜻이 이어짐 ${pct(kinN)} · 철자가 닮음 ${pct(likeN)} · 그 밖 ${pct(restN)}`);
 console.log(`✓ 통과 — 문제 ${made.toLocaleString("en-US")}개를 만들어 확인 (단어 ${A.DATA.reduce((n, s) => n + s.words.length, 0)} × 방향 2 × ${REP}번)`);

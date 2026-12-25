@@ -727,7 +727,7 @@
     return p;
   }
   /* ── 오답 보기 ──
-   * 영어: 같은 난이도·같은 품사(pos)에서 뽑는다. 한자: 헷갈리는 글자(PA_HANJA_GROUPS)부터 고른다.
+   * 영어: 같은 품사(pos)에서 뜻이 이어지는 단어(PA_KIN)부터 고른다. 한자: 헷갈리는 글자(PA_HANJA_GROUPS)부터 고른다.
    * 두 과목 모두 정답이 둘이 되는 보기는 넣지 않는다:
    *  - 허용 뜻이 겹치는 단어 (예: "해" → year / sun)
    *  - 뜻이 가까워 둘 다 맞다고 볼 수 있는 단어 (PA_NEAR, 예: suggest / offer)
@@ -740,7 +740,24 @@
   function sharesMeaning(a, b) { var x = MEANS[a.id], y = MEANS[b.id]; return x.some(function (m) { return y.indexOf(m) >= 0; }); }
   var NEAR = Object.create(null);
   (window.PA_NEAR || []).forEach(function (g) { g.forEach(function (x) { g.forEach(function (y) { if (x !== y) (NEAR[x] || (NEAR[x] = Object.create(null)))[y] = 1; }); }); });
-  function isNear(a, b) { return !!(NEAR[a.term] && NEAR[a.term][b.term]); }
+  // 영어 보기 묶음(PA_KIN): KIN[단어][다른 단어] = 함께 있는 묶음 수. 같은 칸(비슷한 말)이거나 PA_NOT이면 함께 내지 않는다
+  var KIN = Object.create(null), NOT = Object.create(null);
+  function pairAdd(m, x, y) { if (x !== y) { var r = m[x] || (m[x] = Object.create(null)); r[y] = (r[y] || 0) + 1; } }
+  function allPairs(m, ws) { ws.forEach(function (x) { ws.forEach(function (y) { pairAdd(m, x, y); }); }); }
+  (window.PA_NOT || []).forEach(function (g) { allPairs(NOT, g.split(" ")); });
+  (window.PA_KIN || []).forEach(function (g) {
+    var cells = g.split("|").map(function (c) { return c.split(" "); });
+    cells.forEach(function (a, i) { allPairs(NOT, a); cells.forEach(function (b, j) { if (i !== j) a.forEach(function (x) { b.forEach(function (y) { pairAdd(KIN, x, y); }); }); }); });
+  });
+  function kinOf(a, b) { return (KIN[a.term] && KIN[a.term][b.term]) || 0; }
+  function isNear(a, b) { return !!(NOT[a.term] && NOT[a.term][b.term]) || (!kinOf(a, b) && !!(NEAR[a.term] && NEAR[a.term][b.term])); }
+  // 철자가 닮은 정도 0~1 (이어진 두 글자가 겹치는 비율). adapt / adopt처럼 정확히 외워야 구별되는 단어를 섞기 위한 것
+  function spellAlike(a, b) {
+    function bi(s) { var o = []; s = "^" + s + "$"; for (var i = 0; i < s.length - 1; i++) o.push(s.substr(i, 2)); return o; }
+    var x = bi(a), y = bi(b), n = 0, total = x.length + y.length;
+    x.forEach(function (g) { var i = y.indexOf(g); if (i >= 0) { n++; y.splice(i, 1); } });
+    return 2 * n / total;
+  }
 
   // 한자 묶음: look 모양이 많이 닮음 · part 같은 부분을 가짐 · kind 뜻이 같은 갈래
   function hjIndex(list) { var m = Object.create(null); (list || []).forEach(function (g, gi) { Array.from(g).forEach(function (c) { (m[c] || (m[c] = [])).push(gi); }); }); return m; }
@@ -764,7 +781,7 @@
         // 한자 → 훈음: 음이나 훈이 같으면 정확히 알아야 고를 수 있다. 훈음 → 한자: 모양이 비슷한 글자가 가장 헷갈린다.
         var sc = (dir === "F" ? (sameEum ? 4 : 0) + (sameHun ? 4 : 0) + (look ? 3 : part ? 1.5 : 0)
                               : (look ? 5 : part ? 3 : 0) + (sameEum ? 3 : 0) + (sameHun ? 3 : 0)) +
-                 (kind ? 2 : 0) + (d === 0 ? 1 : d === 1 ? 0.5 : 0) + Math.random() * 1.5;
+                 (kind ? 2 : 0) + (d === 0 ? 1 : d === 1 ? 0.5 : 0) + Math.random();
         cands.push({ v: v, sc: sc });
       });
     });
@@ -773,25 +790,32 @@
   }
   function distractors(set, w, dir, answer) {
     if (set.subject === "HNJ") return hanjaDistractors(set, w, dir, answer);
-    var pos = POS[w.id];
-    function collect(lvOk, posOk) {
-      var seen = Object.create(null), out = []; seen[norm(answer)] = 1;
-      DATA.forEach(function (s) {
-        if (s.subject !== set.subject || (lvOk && s.level !== set.level)) return;
-        s.words.forEach(function (o) {
-          if (o.id === w.id || (posOk && POS[o.id] !== pos) || sharesMeaning(o, w) || isNear(o, w)) return;
-          var v = dir === "F" ? o.meaning : o.term, k = norm(v);
-          if (!seen[k]) { seen[k] = 1; out.push(v); }
-        });
+    /* 영어: 같은 품사에서, 뜻이 이어지는 단어(PA_KIN)를 먼저 고르고 철자가 닮은 단어를 가끔 섞는다.
+     * 난이도는 A·B끼리, C·D끼리만 섞는다. 마지막 무작위 값은 매번 조금씩 다른 보기가 나오게 한다. */
+    var pos = POS[w.id], band = LV[set.level] >> 1, cands = [];
+    DATA.forEach(function (s) {
+      if (s.subject !== set.subject || LV[s.level] >> 1 !== band) return;
+      s.words.forEach(function (o) {
+        if (o.id === w.id || POS[o.id] !== pos || sharesMeaning(o, w) || isNear(o, w)) return;
+        var k = kinOf(o, w), like = band || dir === "R" ? spellAlike(o.term, w.term) : 0;   // 쉬운 단어의 뜻 고르기에서는 철자만 닮은 보기가 엉뚱해 보인다
+        cands.push({ w: o, v: dir === "F" ? o.meaning : o.term, kin: k,
+          sc: (k ? 4 + Math.min(k - 1, 3) : 0) + (like >= .6 ? like * 7 : 0) + (s.level === set.level ? .3 : 0) + Math.random() * 2.2 });
       });
-      return out;
+    });
+    cands.sort(function (a, b) { return b.sc - a.sc; });
+    var out = [], strange = 0;
+    function pick(loose) {
+      cands.forEach(function (c) {
+        if (out.length >= 3 || out.indexOf(c) >= 0 || norm(c.v) === norm(answer)) return;
+        if (out.some(function (x) { return norm(x.v) === norm(c.v); })) return;
+        // 오답끼리 뜻이 같으면 "둘 다 아니겠지" 하고 지울 수 있으므로 피한다. 뜻이 이어지지 않는 단어는 하나까지만.
+        if (!loose && (out.some(function (x) { return sharesMeaning(x.w, c.w) || isNear(x.w, c.w); }) || (!c.kin && strange))) return;
+        if (!c.kin) strange++;
+        out.push(c);
+      });
     }
-    // 같은 난이도·같은 품사 → 같은 품사 → 같은 난이도 → 같은 과목 순으로, 3개가 모일 때까지 넓힌다
-    var pool = collect(true, true);
-    if (pool.length < 3) pool = collect(false, true);
-    if (pool.length < 3) pool = collect(true, false);
-    if (pool.length < 3) pool = collect(false, false);
-    return shuffle(pool).slice(0, 3);
+    pick(false); if (out.length < 3) pick(true);
+    return out.map(function (c) { return c.v; });
   }
   function buildQueue(set, opts) {
     var base = opts.wordIds ? (set ? set.words.filter(function (w) { return opts.wordIds.indexOf(w.id) >= 0; })

@@ -99,6 +99,19 @@ DATA.forEach((s) => s.words.forEach((w) => has[s.subject].add(w.term)));
   g.forEach((t) => { if (!has.ENG.has(t)) err(`PA_NEAR에 없는 단어: ${t}`); });
 });
 const HG = window.PA_HANJA_GROUPS || {};
+// PA_KIN: 있는 단어만, 한 묶음에 한 번씩, 네 칸 이상, 품사와 난이도 묶음(A·B / C·D)이 같음. 모든 영단어가 한 묶음 이상에 있음
+{
+  const info = {}, seen = new Set();
+  window.PA_DATA.filter((s) => s.subject === "ENG").forEach((s) => s.words.forEach((w) => { info[w.term] = (w.pos || s.pos) + ("AB".includes(s.level) ? 1 : 2); }));
+  (window.PA_KIN || (err("PA_KIN 없음"), [])).forEach((g) => {
+    const cells = g.split("|"), ws = cells.join(" ").split(" ");
+    if (cells.length < 4 || new Set(ws).size !== ws.length) err(`PA_KIN 묶음 오류: ${g}`);
+    if (new Set(ws.map((t) => info[t] || err(`PA_KIN에 없는 단어: ${t}`))).size > 1) err(`PA_KIN 묶음에 품사나 난이도가 섞임: ${g}`);
+    ws.forEach((t) => seen.add(t));
+  });
+  Object.keys(info).forEach((t) => { if (!seen.has(t)) err(`PA_KIN 어느 묶음에도 없음: ${t}`); });
+  (window.PA_NOT || []).forEach((g) => g.split(" ").forEach((t) => { if (!info[t]) err(`PA_NOT에 없는 단어: ${t}`); }));
+}
 for (const k of ["look", "part", "kind"]) {
   if (!Array.isArray(HG[k])) { err(`PA_HANJA_GROUPS.${k} 없음`); continue; }
   HG[k].forEach((g) => {
