@@ -914,7 +914,7 @@
           '<p class="slogan">노력을 보이게.</p>' +
           // 처음 온 사람: 0이 가득한 숫자보다 시작할 곳을 먼저
           (L.attempts ? '' : '<div class="first-cta"><a class="btn solid" href="#/set/ENG_A_0001">첫 세트 시작 · ENG_A_0001</a><a class="btn" href="#/problems">세트 고르기</a>' +
-            '<p class="sub">영단어 ' + fmt(TOTAL_WORDS.ENG) + '개 · 한자 ' + fmt(TOTAL_WORDS.HNJ) + '자. 푼 문제는 모두 기록되고 A4에 쌓입니다.</p></div>') +
+            '<p class="sub">영단어 ' + fmt(TOTAL_WORDS.ENG) + '개 · 한자 ' + fmt(TOTAL_WORDS.HNJ) + '자. 푼 문제는 모두 기록되고 A4에 쌓입니다.</p>' + (IOS_APP && !authUser ? '<p class="sub">사파리에서 풀던 기록이 있다면 <a class="linklike" href="#/login">로그인</a>해서 이어 갈 수 있습니다.</p>' : '') + '</div>') +
         '</section>' +
         '<section class="lifetime" aria-label="오늘과 누적 기록">' +
           '<div class="life-two">' +
@@ -1709,6 +1709,11 @@
     return !INAPP ? '' : '<div class="notice" id="inapp">' + INAPP + ' 안에서는 구글 로그인이 막힐 수 있습니다.<br>크롬이나 사파리에서 mjtheking.site를 열어 로그인해 주세요.' +
       '<div class="btn-row" style="margin-top:12px"><button class="btn" id="open-out" type="button">' + (INAPP === "카카오톡" ? '다른 브라우저로 열기' : '주소 복사') + '</button></div></div>';
   }
+  // 아이폰 홈 화면에서 앱처럼 연 경우: 사파리와 저장 공간이 달라 기록이 비어 보일 수 있다
+  var IOS_APP = navigator.standalone === true;
+  function iosAppNote() {
+    return !IOS_APP || authUser ? '' : '<div class="notice" id="ios-app">홈 화면에서 연 앱의 기록은 사파리와 따로 저장될 수 있습니다.<br>두 곳에서 모두 로그인하면 기록이 이어집니다.</div>';
+  }
   function bindInapp() {
     var b = $("#open-out"); if (!b) return;
     b.onclick = function () {
@@ -1813,7 +1818,7 @@
   function authHead(title, sub) {
     return '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">' + title + '</h1>' +
       '<p class="sub" style="margin-top:12px">' + sub + '</p>' +
-      inappNote() + (sb ? '' : '<div class="notice">로그인 서비스를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>');
+      inappNote() + iosAppNote() + (sb ? '' : '<div class="notice">로그인 서비스를 불러오지 못했습니다.<br>인터넷 연결을 확인한 뒤 새로고침해 주세요.</div>');
   }
   function consentData() {
     return REQUIRE_CONSENT ? { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } : {};

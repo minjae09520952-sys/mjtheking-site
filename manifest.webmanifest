@@ -1,0 +1,36 @@
+{
+  "id": "/",
+  "name": "PLUS_ALPHA",
+  "short_name": "PLUS_ALPHA",
+  "description": "영단어와 한자. 푼 문제는 모두 기록되고 A4에 쌓입니다.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090909",
+  "theme_color": "#090909",
+  "categories": [
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "/assets/brand/plus_alpha_icon_192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/plus_alpha_icon_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/brand/plus_alpha_icon_maskable_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

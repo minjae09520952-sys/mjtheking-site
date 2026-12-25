@@ -12,6 +12,8 @@
 | plus_alpha_mark_tight_on_dark.svg | 사이트 메뉴줄. 원래 로고를 여백 없이 (22px, 좁은 화면 18px, 355px 이하는 글자 없이 로고만) |
 | plus_alpha_og.png | 카카오톡 등으로 주소를 보낼 때 나오는 미리보기 그림 (1200×630) |
 | plus_alpha_touch_icon.png | 아이폰 홈 화면에 추가했을 때의 아이콘 (180×180) |
+| plus_alpha_icon_192.png, plus_alpha_icon_512.png | 안드로이드 홈 화면 아이콘 (manifest.webmanifest) |
+| plus_alpha_icon_maskable_512.png | 원·둥근 네모로 잘리는 아이콘용. 잘리지 않게 그림을 작게 |
 
 워드마크: Inter 600, `PLUS` + 긴 직선 + `ALPHA`.
 
