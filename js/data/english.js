@@ -659,5 +659,14 @@ window.PA_NOT = [
   "turmoil frenzy",
   "chaos frenzy",
   "envision contemplate",
-  "envision anticipate"
+  "envision anticipate",
+  "barren devoid",
+  "spoil frustrate",
+  "call sing",
+  "career experience",
+  "close finish",
+  "open begin",
+  "circle ring",
+  "artist author",
+  "empty free"
 ];

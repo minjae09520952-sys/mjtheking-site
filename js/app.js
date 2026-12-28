@@ -248,7 +248,8 @@
       seenRev = rev; stale = false;
       state.records = cleanAll(r[0], cleanRecord).sort(byAt); state.sessions = cleanAll(r[1], cleanSession).sort(byEnd);
       state.activeAll = loadActive(); ownVer++;
-      if (!$(".ask-backdrop")) route();   // 열린 창이 있으면 다음 화면 이동 때 반영
+      // 열린 창이 있으면 다음 화면 이동 때 반영. 로그인·가입 화면에는 기록이 없으니 다시 그리지 않는다(구글 버튼이 누르는 순간 사라지지 않게)
+      if (!$(".ask-backdrop") && !/^#\/(login|register)\b/.test(location.hash)) route();
     }).catch(function () { reloading = false; idbReopen(); });
   }
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") reloadFromStore(); });
@@ -306,7 +307,7 @@
     TODAY: ["TODAY", "오늘 답한 문제 수입니다. 자정이 지나면 0부터 다시 셉니다. 아래 막대는 최근 7일 동안 날마다 푼 문제 수입니다."],
     LIFETIME: ["LIFETIME", "지금까지 답한 문제를 모두 더한 수입니다. 틀린 문제도 노력이라 함께 셉니다. 건너뛴 문제는 세지 않습니다."],
     PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 문제를 이어 적다가 다음 문제를 적을 자리가 모자라면 다음 장으로 넘어가므로, 한 장에 들어가는 문제 수는 단어 길이에 따라 다릅니다."],
-    SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다. 풀고 있는 TEST의 답은 다 푼 뒤에 올립니다."]
+    SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다. 풀고 있는 TEST의 기록은 다 푼 뒤에 올립니다."]
   };
   // i는 다른 버튼·링크 안에 넣지 않는다(버튼 안의 버튼). 카드·시작 바에서는 감싸는 칸 안에 형제로 두고 자리만 겹친다.
   function info(key, cls) {
@@ -415,11 +416,15 @@
   var LEVEL_HNJ = { A: "8급", B: "7급", C: "6급Ⅱ", D: "6급", E: "5급Ⅱ", F: "5급" };
   function lvName(subject, l) { return (subject === "HNJ" ? LEVEL_HNJ : LEVEL)[l] || l; }
 
-  var toastTimer;
+  // 알림 칸은 처음부터 둔다: 화면 읽기 프로그램은 이미 있던 칸의 글이 바뀔 때 읽는다
+  var toastTimer, toastEl = document.createElement("div");
+  toastEl.className = "toast"; toastEl.setAttribute("role", "status"); document.body.appendChild(toastEl);
   function toast(msg) {
-    var t = $(".toast"); if (!t) { t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
-    t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove("show"); }, Math.max(2400, Math.min(7000, String(msg).length * 90)));   // 긴 글은 더 오래
+    toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove("show");
+      toastTimer = setTimeout(function () { toastEl.textContent = ""; }, 400);   // 흐려져 사라진 뒤 글도 비운다(화면 읽기 프로그램에 계속 남지 않게)
+    }, Math.max(2400, Math.min(7000, String(msg).length * 90)));   // 긴 글은 더 오래
   }
 
   /* 확인 창: lines = 한 줄에 한 문장. note = 보조 설명(\n으로 줄바꿈). */
@@ -881,8 +886,17 @@
    * 방문 기록의 칸마다 이름표(paKey)를 붙여 구별한다. */
   var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false, routeN = 0, drawnDay = "";
   try { history.scrollRestoration = "manual"; } catch (e) {}
+  /* 로그인은 했지만 만 14세 확인·약관 동의를 하지 않은 계정은, 동의하거나 나가기 전까지 다른 화면을 열지 않는다.
+   * 동의 화면이 이미 떠 있으면 다시 그리지 않는다(체크해 둔 것이 풀리지 않게). */
+  function holdForConsent() {
+    if (!needConsent() || /^#\/(login\/consent|privacy|terms)\b/.test(location.hash)) return false;
+    if ($("#c-ok")) { history.replaceState(null, "", "#/login/consent"); toast("먼저 두 가지를 확인해 주세요.\n그만두려면 아래의 나가기를 누르세요."); }
+    else go("#/login/consent", true);
+    return true;
+  }
   function route() {
     if (!storageReady) return;   // 기록을 다 불러온 뒤에 그린다
+    if (holdForConsent()) return;
     var keepY = window.scrollY, was = visitKey, key = history.state && history.state.paKey;
     if (was) scrollAt[was] = keepY;
     if (!key) { key = Date.now().toString(36) + "-" + (++visitN); try { history.replaceState({ paKey: key, from: (history.state && history.state.from) || null }, ""); } catch (e) {} }
@@ -943,6 +957,13 @@
   }
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("focus", wake);
+  /* 화면을 켜 둔 채 자정을 넘기면 그때 한 번 다시 그린다. 글을 입력하거나 설명을 읽는 중이면 1분 뒤에 다시 본다.
+   * 가려져 있는 탭은 다시 볼 때 위의 wake가 처리한다. */
+  (function tick() {
+    if (!infoPop && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) wake();
+    var n = new Date(), late = drawnDay && drawnDay !== dayKey(n) && document.visibilityState === "visible";
+    setTimeout(tick, late ? 60000 : new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n + 500);
+  })();
   // B28: 화면마다 탭 제목 (방문 기록에서도 구별되도록)
   function pageTitle(h) {
     var T = {
@@ -1146,7 +1167,7 @@
         '</div>' +
         '<p class="done-rule"><b>' + STATUS_LABEL[st.status] + '</b>' + info("STATUS") + ' · ' + (st.status === "done" ? '모든 ' + (isH ? '한자' : '단어') + '를 TEST에서 답했습니다.' :
           '끝낸 TEST에서 답한 ' + (isH ? '한자' : '단어') + ' ' + st.testN + ' / ' + set.words.length +
-          (act && act.mode === "TEST" ? ' · 지금 푸는 TEST ' + progressOf(act).got + ' / ' + act.queue.length : '') +   // 진행 중인 TEST는 끝나야 셈
+          (act && act.mode === "TEST" ? ' · 지금 푸는 TEST ' + progressOf(act).answered + ' / ' + act.queue.length : '') +   // 진행 중인 TEST는 끝나야 셈. 앞의 숫자처럼 답한 것만(건너뛴 것은 뺌)
           '<br><span class="dim">TEST를 끝까지 풀어 모든 ' + (isH ? '한자' : '단어') + '에 답하면 DONE입니다. 틀려도 괜찮지만, 건너뛴 문제는 세지 않습니다.</span>') + '</p>' +
         (act ? '<div class="resume"><div><div class="eyebrow" style="margin:0">IN PROGRESS · ' + esc(act.mode) + '</div><div>' + esc(progressOf(act).text) + '</div></div>' +
           '<div class="btn-row"><button class="btn" id="discard">버리기</button><button class="btn solid" id="resume">이어 풀기</button></div></div>' : '') +
@@ -1748,14 +1769,36 @@
   function cleanAuthUrl() {   // 로그인 후 주소에 남은 ?code= 등을 지운다
     if (/[?&](code|error)=/.test(location.search)) history.replaceState(null, "", location.pathname + (location.hash || "#/"));
   }
+  // 만 14세 확인·약관 동의를 계정(사용자 메타데이터)에 적는다. 돌려주는 값 = 적었는지
+  function saveConsent(at) {
+    return sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: at, terms_version: TERMS_VERSION } }).then(function (r) {
+      if (r.data && r.data.user && authUser && authUser.id === r.data.user.id) authUser = r.data.user;
+      return !r.error;
+    }, function () { return false; });
+  }
+  // enteredId: 로그인한 뒤 할 일을 이미 한 계정 · consentSaving: 가입 화면에서 받은 동의를 계정에 적는 중(이미 받았으니 다시 묻지 않는다)
+  var enteredId = null, consentSaving = false;
+  function needConsent() { return !!authUser && !consentOk(authUser) && !consentSaving; }
+  function signedOut() { authUser = null; enteredId = null; navAuth(); }
+  /* 이 기기에서 로그아웃. 로그인 정보를 지우면 바로 오는 SIGNED_OUT 알림에서 이어 가고, 서버에 알리는 요청은 기다리지 않는다.
+   * 다음 화면은 부른 쪽이 정한다(LOGIN 화면이 스치지 않게). leaving: 로그아웃하는 중이면 이어 갈 함수 */
+  var leaving = null;
+  function signOutHere() {
+    return new Promise(function (res) {
+      leaving = res; sb.auth.signOut({ scope: "local" }).catch(function () {}).then(res);
+    }).then(function () { leaving = null; signedOut(); });
+  }
+  /* 로그인한 뒤 할 일: 동의 확인 → 동기화 → 화면 이동. 로그인 한 번에 알림이 여러 번 와도 한 번만 한다.
+   * 로그인 정보가 만료된 뒤(1시간) 다시 열면 SIGNED_IN 대신 TOKEN_REFRESHED가 오므로, 알림 이름이 아니라 enteredId로 가린다. */
   function onSignedIn(u) {
-    authUser = u; navAuth(); cleanAuthUrl();
+    if (authUser && authUser.id === u.id && enteredId === u.id) return;
+    enteredId = u.id; authUser = u; navAuth(); cleanAuthUrl();
     // 가입 화면에서 방금(10분 안) 나이 확인·약관 동의를 하고 구글로 넘어온 경우에만 그 동의를 계정에 적는다. 한 번 쓰면 지운다.
     var pending = null; try { pending = JSON.parse(sessionStorage.getItem("pa.pendingConsent") || "null"); sessionStorage.removeItem("pa.pendingConsent"); } catch (e) {}
     var fresh = pending && typeof pending.at === "string" && Date.now() - Date.parse(pending.at) < 600000 && Date.now() >= Date.parse(pending.at);
     if (!consentOk(u) && fresh && pending.age14 === true && pending.terms === true) {
-      sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: pending.at, terms_version: TERMS_VERSION } })
-        .then(function (r) { if (r.data && r.data.user) authUser = r.data.user; afterLogin(); });
+      consentSaving = true;
+      saveConsent(pending.at).then(function () { consentSaving = false; afterLogin(); });
       return;
     }
     afterLogin();
@@ -1773,21 +1816,24 @@
   // 첫 화면은 로그인 상태를 확인한 뒤 그린다 (로그인 전 기록이 잠깐 보였다 바뀌지 않도록)
   var authInitDone, authInit = new Promise(function (res) { authInitDone = res; setTimeout(res, 1500); });
   if (sb) {
-    sb.auth.onAuthStateChange(function (event, session) { whenReady.then(function () {
+    sb.auth.onAuthStateChange(function (event, session) { if (event === "SIGNED_OUT" && leaving) { leaving(); return; } whenReady.then(function () {
       var u = session ? session.user : null;
-      if (event === "SIGNED_IN" && u && (!authUser || authUser.id !== u.id)) { setTimeout(function () { onSignedIn(u); }, 0); return; }
       if (event === "SIGNED_OUT") {   // 세션 만료·다른 탭 로그아웃 등: 서버에 올라간 이 계정 기록은 이 기기에서 지운다
-        var was = authUser ? authUser.id : null; authUser = null; navAuth();
+        var was = authUser ? authUser.id : null; signedOut();
         (was ? forgetAccountHere(was) : Promise.resolve()).then(route); return;
       }
-      if (u) { authUser = u; navAuth(); }
+      if (!u) return;
+      if (enteredId !== u.id) { setTimeout(function () { onSignedIn(u); }, 0); return; }
+      authUser = u; navAuth();
+      if (/^#\/login\/consent/.test(location.hash) && consentOk(u)) route();   // 다른 탭에서 동의를 마쳤으면 넘어간다
     }); });
     sb.auth.getSession().then(function (r) { return whenReady.then(function () { return r; }); }).then(function (r) {
       authReady = true;
       var u = r.data && r.data.session ? r.data.session.user : null;
-      if (u && !authUser) onSignedIn(u); else navAuth();
+      var first = u && enteredId !== u.id;
+      if (first) onSignedIn(u); else navAuth();
       authInitDone();
-      if (/^#\/(login|register|account)/.test(location.hash)) route();
+      if (!first && routeN && /^#\/account/.test(location.hash)) route();   // 로그인 상태를 기다리던 계정 화면
     }).catch(function () { authReady = true; authInitDone(); route(); });
   } else { authReady = true; authInitDone(); }
 
@@ -2015,34 +2061,56 @@
     }
   }
 
-  // 로그인은 됐지만 동의 기록이 없는 경우 (다른 경로로 들어온 경우)
+  /* 로그인은 했지만 만 14세 확인·약관 동의가 없는 계정(LOGIN으로 처음 들어온 경우). 정하기 전에는 다른 화면으로 갈 수 없으므로(holdForConsent)
+   * 동의하지 않는 길도 여기에 둔다: 구글 로그인으로 생긴 계정을 지우고 로그인 전으로 돌아간다. */
   function viewConsent() {
     if (!authUser) { go("#/login", true); return; }
-    var agreed = false;
+    if (consentOk(authUser)) { go("#/account", true); return; }   // 이미 마친 계정(뒤로 가기 등)
+    var old = Date.now() - Date.parse(authUser.created_at) > 3600000;   // 방금 만든 계정이 아니면 서버에 기록이 있을 수 있다
     app.innerHTML = '<div class="wrap narrow"><p class="eyebrow">ACCOUNT</p><h1 class="h1">확인이 필요합니다</h1>' +
       '<p class="sub" style="margin-top:12px">계정을 쓰기 전에 두 가지를 확인해 주세요.</p>' +
       '<section class="rec-sec">' +
         '<label class="check"><input type="checkbox" id="c-age"><span>만 14세 이상입니다.</span></label>' +
         '<label class="check"><input type="checkbox" id="c-terms"><span><a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보 수집·이용</a>에 동의합니다.</span></label>' +
         '<div class="btn-row" style="margin-top:20px"><button class="btn" id="c-no">만 14세 미만입니다</button><button class="btn solid" id="c-ok" disabled>확인</button></div>' +
-      '</section></div>';
-    var upd = function () { agreed = $("#c-age").checked && $("#c-terms").checked; $("#c-ok").disabled = !agreed; };
+      '</section>' +
+      '<p class="sub" style="margin:20px 0 0">동의하지 않으면 계정을 만들지 않습니다.<br>로그인하지 않아도 모든 문제를 풀 수 있습니다.</p>' +
+      '<button class="linklike" id="c-exit" type="button" style="margin-top:4px;padding:0">동의하지 않고 나가기</button></div>';
+    var upd = function () { $("#c-ok").disabled = !($("#c-age").checked && $("#c-terms").checked); };
     $("#c-age").onchange = upd; $("#c-terms").onchange = upd;
     $("#c-ok").onclick = function () {
-      sb.auth.updateUser({ data: { age_14plus: true, terms_agreed_at: new Date().toISOString(), terms_version: TERMS_VERSION } }).then(function (r) {
-        if (r.error) { toast("저장하지 못했습니다.\n다시 시도해 주세요."); return; }
-        authUser = r.data.user; go("#/account", true);
-        setTimeout(function () { claimThenSync(); }, 300);
+      var b = this; b.disabled = true;
+      saveConsent(new Date().toISOString()).then(function (ok) {
+        if (!ok) { b.disabled = false; toast("저장하지 못했습니다.\n다시 시도해 주세요."); return; }
+        if (/^#\/login\/consent/.test(location.hash)) go("#/account", true);
+        toast("로그인했습니다."); setTimeout(claimThenSync, 300);
       });
     };
-    $("#c-no").onclick = function () {
-      // 동의를 받을 수 없으므로 방금 만들어진 계정을 지우고 나간다 (이메일 등 계정 정보를 남기지 않음)
-      deleteMyAccount(false).then(function () { regState.age = "u14"; go("#/register", true); });
-    };
+    function leave(why, after) {
+      ask({ lines: [old ? "계정을 지우고 나갈까요?" : "계정을 만들지 않고 나갈까요?"],
+        note: why + "구글 로그인으로 생긴 계정은 바로 지웁니다.\n" + (old ? "이 계정에 저장된 기록이 있으면 함께 지워집니다.\n" : "") + "로그인하지 않아도 모든 문제를 풀 수 있습니다.",
+        confirm: "나가기", danger: old,
+        onConfirm: function () {
+          if (!authUser) return;
+          app.querySelectorAll("button, input").forEach(function (x) { x.disabled = true; });
+          keepUnsent(authUser.id); deleteMyAccount(false).then(after);
+        } });
+    }
+    $("#c-no").onclick = function () { leave("만 14세 미만은 아직 가입할 수 없습니다.\n", function () { regState.age = "u14"; go("#/register", true); }); };
+    $("#c-exit").onclick = function () { leave("", function (ok) { if (ok) toast("계정을 남기지 않고 나왔습니다."); go("#/", true); }); };
+  }
+  // 동의하기 전에 이 계정으로 푼 기록은 서버에 올라간 적이 없다. 계정을 지워도 푼 것은 이 기기의 로그인 전 기록으로 남긴다
+  function keepUnsent(id) {
+    [["records", state.records], ["sessions", state.sessions]].forEach(function (k) {
+      k[1].forEach(function (x) { if (x.uid === id && !x._s) { delete x.uid; markDirty(k[0], x); } });
+    });
+    var a = state.activeAll[id] || {}, g = state.activeAll.guest || (state.activeAll.guest = {});
+    Object.keys(a).forEach(function (k) { if (!g[k]) g[k] = a[k]; delete a[k]; });
+    ownVer++; persist();
   }
 
   function viewAccount() {
-    if (!authReady) { app.innerHTML = '<div class="wrap narrow"><p class="sub">불러오는 중…</p></div>'; return; }
+    if (!authReady || consentSaving) { app.innerHTML = '<div class="wrap narrow"><p class="sub">불러오는 중…</p></div>'; return; }
     if (!authUser) { go("#/login", true); return; }
     if (!consentOk(authUser)) { go("#/login/consent", true); return; }
     var u = authUser, m = u.user_metadata || {}, prov = (u.app_metadata && u.app_metadata.provider) || "";
@@ -2077,8 +2145,7 @@
           // 돌고 있는 동기화가 있으면 끝난 뒤에, 풀고 있던 TEST의 답까지 모두 올리고 지운다
           (syncRun || Promise.resolve()).then(function () { return syncNow(true); }).then(function () { return forgetAccountHere(id); }).then(function (left) {
             // local: 이 기기만 로그아웃한다(다른 기기의 로그인은 그대로). 인터넷이 끊겨 있어도 이 기기의 로그인 정보는 지워진다
-            return sb.auth.signOut({ scope: "local" }).catch(function () {}).then(function () {
-              authUser = null; navAuth();
+            return signOutHere().then(function () {
               toast(left ? "로그아웃했습니다.\n아직 서버에 못 보낸 기록 " + fmt(left) + "개는 이 기기에 남겨 두었습니다.\n다시 로그인하면 올라갑니다." : "로그아웃했습니다.");
               go("#/", true);
             });
@@ -2105,7 +2172,7 @@
   }
 
   /* 회원 탈퇴: 서버 함수 delete_my_account (supabase/schema.sql 8번)로 본인 계정을 지운다.
-   * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. */
+   * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. 돌려주는 값 = 지웠는지 */
   function deleteMyAccount(loud) {
     var id = authUser && authUser.id; if (!id || !sb) return Promise.resolve();
     return (syncRun || Promise.resolve()).then(function () { return sb.rpc("delete_my_account"); }).then(function (r) {   // 돌고 있는 동기화가 끝난 뒤에
@@ -2119,14 +2186,14 @@
       delete state.activeAll[id]; ownVer++;
       var all = load("sync", {}); delete all[id]; save("sync", all);
       return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
-        .then(function () { persist(); return sb.auth.signOut({ scope: "local" }).catch(function () {}); })
-        .then(function () { authUser = null; navAuth(); if (loud) { toast("탈퇴했습니다.\n계정과 기록을 모두 지웠습니다."); go("#/", true); } });
+        .then(function () { persist(); return signOutHere(); })
+        .then(function () { if (loud) { toast("탈퇴했습니다.\n계정과 기록을 모두 지웠습니다."); go("#/", true); } return true; });
     }).catch(function (e) {
       // 서버 함수가 아직 없거나 실패: 로그아웃만 하고 운영자에게 요청하도록 안내
-      return sb.auth.signOut({ scope: "local" }).catch(function () {}).then(function () {
-        authUser = null; navAuth();
+      return signOutHere().then(function () {
         toast("탈퇴를 처리하지 못했습니다.\n" + (CFG.operatorEmail || "운영자") + "로 탈퇴를 요청해 주세요.");
         if (loud) go("#/", true);
+        return false;
       });
     });
   }
@@ -2301,7 +2368,7 @@
       '<p class="sub" style="margin:0">' +
         (sync.status === "busy" ? "동기화 중…" :
          sync.status === "err" ? esc(sync.msg) :
-         meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + (wait ? '<br>지금 풀고 있는 TEST의 답 ' + fmt(wait) + '개는 다 풀면 올립니다.' : '') + '</p>' +
+         meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + (wait ? '<br>지금 풀고 있는 TEST의 기록 ' + fmt(wait) + '개는 다 풀면 올립니다.' : '') + '</p>' +
       '<div class="btn-row" style="margin-top:16px"><button class="btn solid" id="sync-now"' + (syncing ? ' disabled' : '') + '>지금 동기화</button>' +
         (gRec.length ? '<button class="btn" id="sync-claim">로그인 전 풀이 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
       '<p class="sub" style="margin:12px 0 0">세트를 끝낼 때마다 자동으로 동기화됩니다.<br>다른 기기에서 같은 계정으로 로그인하면 기록이 합쳐집니다.</p>';
