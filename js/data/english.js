@@ -680,5 +680,9 @@ window.PA_NOT = [
   "prestige dignity",
   "cryptic ambiguous",
   "consume deplete",
-  "avert divert"
+  "avert divert",
+  "entail imply",
+  "erode impair",
+  "mitigate diminish",
+  "beneficial lucrative"
 ];
