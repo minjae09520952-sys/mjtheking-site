@@ -3,3 +3,4 @@ exclude:
   - README.md
   - tools
   - supabase
+  - assets/brand/README.md

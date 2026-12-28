@@ -65,6 +65,7 @@
   }
   function loadActive() {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
     var a = load("active2", null), out = { guest: {} };
+    var here = /^#\/play/.test(location.hash) ? loadPlaying() : null;   // 이 탭에서 풀던 세트: 1번 문제에서 새로고침해도 이어 가게 남긴다
     if (!a || typeof a !== "object" || Array.isArray(a)) a = { guest: load("active", {}) };   // 예전 형식은 로그인 전 것으로 본다
     actRaw = Object.create(null); actBase = Object.create(null);
     eachActive(a, function (o, k, x) { actRaw[o + "|" + k] = JSON.stringify(x); });
@@ -72,7 +73,7 @@
     Object.keys(a).forEach(function (o) {
       if ((o !== "guest" && !RX.uid.test(o)) || !a[o] || typeof a[o] !== "object") return;
       var m = out[o] = {};
-      Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && okActive(x) && (x.index > 0 || x.recordIds.length)) m[k] = x; });   // 한 문제도 안 푼 세션은 버림
+      Object.keys(a[o]).forEach(function (k) { var x = a[o][k]; if (RX.setId.test(k) && okActive(x) && (x.index > 0 || x.recordIds.length || k === here)) m[k] = x; });   // 한 문제도 안 푼 세션은 버림
     });
     eachActive(out, function (o, k, x) { actBase[o + "|" + k] = JSON.stringify(x); });
     return out;
@@ -435,9 +436,9 @@
     var wrap = document.createElement("div");
     wrap.className = "ask-backdrop";
     wrap.innerHTML =
-      '<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="ask-t">' +
+      '<div class="ask-box" role="dialog" aria-modal="true" aria-labelledby="ask-t"' + (o.note ? ' aria-describedby="ask-n"' : '') + '>' +
         '<p class="ask-t" id="ask-t">' + o.lines.map(esc).join("<br>") + '</p>' +
-        (o.note ? '<p class="ask-note">' + esc(o.note).replace(/\n/g, "<br>") + '</p>' : '') +
+        (o.note ? '<p class="ask-note" id="ask-n">' + esc(o.note).replace(/\n/g, "<br>") + '</p>' : '') +
         // 되돌릴 수 없는 일(버리기·탈퇴)은 취소를 강조하고 실행 버튼은 점선으로
         '<div class="ask-btns"><button class="btn' + (o.danger ? ' solid' : '') + '" data-a="0">' + esc(o.cancel || "취소") + '</button>' +
         '<button class="btn ' + (o.danger ? 'danger' : 'solid') + '" data-a="1">' + esc(o.confirm || "확인") + '</button></div>' +
@@ -587,7 +588,7 @@
     var cur = $("#a4-cur"), more = $("#a4-more"), io = null;
     if (!cur || !cur.classList.contains("a4-tap")) return;
     watchPaper(cur);
-    var P = paperData(), next = P.full - 1;
+    var P = paperData(), next = P.full - 1, endIO = null;
     function sheetHtml(p) {
       return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · PAGE ' + (p + 1) + '<span>' + fmt(pageCount(P, p)) + '문제 · 다 채움</span></div>' +
         '<div class="a4-text">' + paperText(P, p) + '</div><div class="a4-foot">PAGE ' + (p + 1) + ' 끝</div></div>';
@@ -595,12 +596,18 @@
     function endHtml() { return '<div class="a4-end"><span class="sub">' + (P.full ? '첫 장까지 모두 펼쳤습니다. ' : '') + '총 ' + fmt(P.n) + '문제</span><button type="button" class="btn" data-fold>접기</button></div>'; }
     function addOne() {
       var sen = more.querySelector(".a4-sentinel"); if (sen) sen.remove();
-      if (next < 0) { more.insertAdjacentHTML("beforeend", endHtml()); if (io) io.disconnect(); return; }
+      if (next < 0) {
+        more.insertAdjacentHTML("beforeend", endHtml()); if (io) io.disconnect();
+        if ("IntersectionObserver" in window) {   // 맨 아래 "접기"가 보이는 동안에는 떠 있는 "접기"를 숨긴다(같은 단추가 둘 보이지 않게)
+          endIO = new IntersectionObserver(function (es) { if (paperOpen) $(".a4-fab").hidden = es[es.length - 1].isIntersecting; }); endIO.observe(more.querySelector(".a4-end [data-fold]"));
+        }
+        return;
+      }
       more.insertAdjacentHTML("beforeend", sheetHtml(next--) + '<div class="a4-sentinel"></div>');
       if (io) io.observe(more.querySelector(".a4-sentinel"));
     }
     function open(scroll) {
-      paperOpen = true; $(".a4-fab").hidden = false; cur.classList.add("open"); cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-label", "A4 펼침"); settlePaper(cur);
+      paperOpen = true; $(".a4-fab").hidden = false; cur.classList.add("open"); cur.setAttribute("aria-expanded", "true"); cur.setAttribute("aria-label", "A4 접기"); settlePaper(cur);
       more.innerHTML = ""; next = P.full - 1;
       if ("IntersectionObserver" in window) {
         io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) addOne(); }); }, { rootMargin: "1200px 0px" });
@@ -609,13 +616,14 @@
       if (scroll) setTimeout(function () { var sec = $("#paper"); if (sec) sec.scrollIntoView({ block: "start" }); }, 0);   // route()의 맨 위 이동 다음에
     }
     function fold() {
-      paperOpen = false; $(".a4-fab").hidden = true; if (io) { io.disconnect(); io = null; }
+      paperOpen = false; $(".a4-fab").hidden = true; if (io) { io.disconnect(); io = null; } if (endIO) { endIO.disconnect(); endIO = null; }
       cur.classList.remove("open"); cur.setAttribute("aria-expanded", "false"); cur.setAttribute("aria-label", "A4 펼치기"); settlePaper(cur);
       more.innerHTML = "";
       var sec = $("#paper"); if (sec.getBoundingClientRect().top < 0) sec.scrollIntoView({ block: "start" });
     }
-    cur.onclick = function () { if (!paperOpen) open(false); };
-    cur.onkeydown = function (e) { if ((e.key === "Enter" || e.key === " ") && !paperOpen) { e.preventDefault(); open(false); } };
+    function toggle() { if (paperOpen) fold(); else open(false); }   // 펼친 종이를 다시 누르면 접힌다
+    cur.onclick = function () { if (!String((window.getSelection && getSelection()) || "")) toggle(); };   // 글을 끌어서 고른 것은 누른 것으로 치지 않는다
+    cur.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) toggle(); } };
     $("#paper").onclick = function (e) { if (e.target.closest("[data-fold]")) fold(); };
     if (paperOpen) open(paperOpen === "scroll");
   }
@@ -624,15 +632,17 @@
   var statOf = { M: null, by: null };
   function statTable() {
     var M = mine(); if (statOf.M === M) return statOf.by;
-    var by = Object.create(null), testSet = Object.create(null);
+    var by = Object.create(null), tests = Object.create(null);   // tests: 끝까지 마친 TEST(다시 풀기, 복습도)
     function row(id) { return by[id] || (by[id] = { attempts: 0, sessions: 0, words: Object.create(null) }); }
-    M.s.forEach(function (s) { var w = row(s.setId); w.any = 1; if (!s.retryOf) w.sessions++; if (s.mode === "TEST") testSet[s.id] = s.setId; });
-    M.r.forEach(function (r) { if (!isAttempt(r)) return; row(r.setId).attempts++; var k = testSet[r.sessionId]; if (k) row(k).words[r.wordId] = 1; });
+    // 한 문제도 답하지 않고 모두 건너뛴 것은 SESSIONS에 세지 않는다
+    M.s.forEach(function (s) { var w = row(s.setId); w.any = 1; if (!s.retryOf && s.attempts) w.sessions++; if (s.mode === "TEST") tests[s.id] = 1; });
+    // 답한 단어는 그 단어의 세트에 센다: 복습 TEST에서 답해도 원래 세트의 DONE에 들어간다
+    M.r.forEach(function (r) { if (!isAttempt(r)) return; var w = row(r.setId); w.attempts++; if (tests[r.sessionId]) w.words[r.wordId] = 1; });
     statOf = { M: M, by: by }; return by;
   }
   function setStats(setId) {
-    // DONE  : 끝까지 마친 TEST(오답 다시 풀기 포함)에서 세트의 모든 단어에 답했음(건너뛰기는 답이 아님).
-    //         예) TEST에서 3개 건너뜀 → 진행 중. 이어서 "오답 다시 풀기" TEST로 그 3개에 답하면 → DONE.
+    // DONE  : 끝까지 마친 TEST(다시 풀기와 복습 포함)에서 세트의 모든 단어에 답했음(건너뛰기는 답이 아님).
+    //         예) TEST에서 3개 건너뜀 → 진행 중. 이어서 다시 풀기나 복습 TEST로 그 3개에 답하면 → DONE.
     // IN PROGRESS : 진행 중인 세션이 있거나, 풀어본 기록은 있지만 아직 DONE 조건이 안 됨
     // NEW   : 아무 기록 없음
     var t = statTable()[setId] || { attempts: 0, sessions: 0, words: Object.create(null) }, set = SETS[setId];
@@ -707,6 +717,8 @@
     });
     return st;
   }
+  // from 뒤로 가장 먼저 복습할 때가 되는 시각 (없으면 0)
+  function nextDue(from) { var st = reviewState(), m = 0; Object.keys(st).forEach(function (id) { var d = st[id].due; if (d > from && (!m || d < m)) m = d; }); return m; }
   // subject: "ENG" | "HNJ", setId: 특정 세트만 (선택)
   var REVIEW_DAILY = 30;   // 과목별 하루 복습 목표. 밀린 것은 다음 날 약한 것부터.
   function reviewInfo(subject, setId) {
@@ -884,7 +896,7 @@
   }
   /* 스크롤 자리: 새로 들어온 화면은 맨 위, 뒤로 가기로 돌아온 화면은 보던 자리, 같은 화면을 다시 그릴 때(동기화 등)는 그대로.
    * 방문 기록의 칸마다 이름표(paKey)를 붙여 구별한다. */
-  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false, routeN = 0, drawnDay = "";
+  var scrollAt = Object.create(null), visitKey = null, visitN = 0, studyOpen = null, notFound = false, routeN = 0, drawnDay = "", drawnAt = 0;
   try { history.scrollRestoration = "manual"; } catch (e) {}
   /* 로그인은 했지만 만 14세 확인·약관 동의를 하지 않은 계정은, 동의하거나 나가기 전까지 다른 화면을 열지 않는다.
    * 동의 화면이 이미 떠 있으면 다시 그리지 않는다(체크해 둔 것이 풀리지 않게). */
@@ -902,12 +914,14 @@
     if (!key) { key = Date.now().toString(36) + "-" + (++visitN); try { history.replaceState({ paKey: key, from: (history.state && history.state.from) || null }, ""); } catch (e) {} }
     visitKey = key;
     if (key !== was) studyOpen = null;
-    var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return ""; } });
+    var h = location.hash.replace(/^#\/?/, "").split("/").map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });   // 잘못 적힌 주소는 그대로 두어 "없는 주소"가 되게
     // 세트 ID는 소문자로 적어도 찾는다
     if (h[0] === "set" && h[1]) h[1] = h[1].toUpperCase();
     if (h[0] === "review" && h[2]) h[2] = h[2].toUpperCase();
-    notFound = false;
-    var turn = ++routeN; drawnDay = dayKey(new Date());
+    // 과목은 english, hanja라고 적어도 찾는다
+    if ((h[0] === "problems" || h[0] === "review") && h[1]) h[1] = h[1].toLowerCase().replace(/^english$/, "eng").replace(/^hanja$/, "hnj");
+    notFound = false; app.classList.remove("loading");
+    var turn = ++routeN; drawnDay = dayKey(new Date()); drawnAt = Date.now();
     markNav(h[0]);
     if (h[0] !== "record") paperOpen = false;
     document.documentElement.classList.toggle("in-play", h[0] === "play");   // 푸는 중에는 아래 약관 줄을 숨긴다
@@ -940,14 +954,15 @@
   }
   window.addEventListener("hashchange", route);
   /* 홈 화면 앱이나 켜 둔 탭은 며칠씩 그대로 남아 있다. 다시 볼 때
-   *  - 날짜가 바뀌었으면 화면을 다시 그린다 (TODAY·오늘 복습이 어제 것으로 남지 않게)
+   *  - 날짜가 바뀌었거나 그 사이 복습할 때가 된 단어가 있으면 화면을 다시 그린다 (TODAY·오늘 복습이 아까 것으로 남지 않게)
    *  - 사이트가 새로 올라와 있으면 새로 연다 (한 시간에 한 번만 확인)
    * 문제를 풀거나 로그인하는 중, 확인 창이 떠 있을 때는 하지 않는다. */
   var MY_VER = (function () { var e = document.querySelector('script[src*="js/app.js"]'), m = e && /\?v=([\w-]+)/.exec(e.src); return m ? m[1] : ""; })(), verAt = Date.now();
   function calm() { return storageReady && document.visibilityState === "visible" && /^(#\/?(problems|set|record|review|result)\b|#\/?$|$)/.test(location.hash) && !$(".ask-backdrop"); }
   function wake() {
     if (!calm()) return;
-    if (drawnDay && drawnDay !== dayKey(new Date())) route();
+    var due = nextDue(drawnAt);
+    if (drawnDay && (drawnDay !== dayKey(new Date()) || (due && due <= Date.now()))) route();
     if (!MY_VER || !window.fetch || Date.now() - verAt < (window.PA_VER_MS || 3600000)) return;
     verAt = Date.now();
     fetch(location.pathname, { cache: "no-cache" }).then(function (r) { return r.ok ? r.text() : ""; }).then(function (t) {
@@ -957,12 +972,14 @@
   }
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("focus", wake);
-  /* 화면을 켜 둔 채 자정을 넘기면 그때 한 번 다시 그린다. 글을 입력하거나 설명을 읽는 중이면 1분 뒤에 다시 본다.
+  /* 화면을 켜 둔 채 자정을 넘기거나 복습할 때가 되면 그때 한 번 다시 그린다. 글을 입력하거나 설명을 읽는 중이면 1분 뒤에 다시 본다.
    * 가려져 있는 탭은 다시 볼 때 위의 wake가 처리한다. */
   (function tick() {
     if (!infoPop && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) wake();
-    var n = new Date(), late = drawnDay && drawnDay !== dayKey(n) && document.visibilityState === "visible";
-    setTimeout(tick, late ? 60000 : new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1) - n + 500);
+    var n = new Date(), now = n.getTime(), next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).getTime(), due = nextDue(Math.min(drawnAt || now, now));
+    if (due && due < next) next = Math.max(due, now);
+    var late = drawnDay && (drawnDay !== dayKey(n) || next <= now);   // 때가 됐는데 아직 못 그렸으면
+    setTimeout(tick, late ? (document.visibilityState === "visible" ? 60000 : 600000) : next - now + 500);
   })();
   // B28: 화면마다 탭 제목 (방문 기록에서도 구별되도록)
   function pageTitle(h) {
@@ -1053,7 +1070,6 @@
 
   /* ── PROBLEMS: set list ──────────────────────────────── */
   function viewSetList(code) {
-    if (code === "ENGLISH") code = "ENG"; if (code === "HANJA") code = "HNJ";
     if (!SUBJECT[code]) { viewNotFound("없는 과목입니다."); return; }
     var f = state.ui.subjectFilter[code] || (state.ui.subjectFilter[code] = { q: "", level: "ALL", status: "ALL" });
     var levels = [];
@@ -1116,7 +1132,7 @@
             '<span class="pv' + (code === "HNJ" ? ' hanja' : '') + '">' + s.words.slice(0, code === "HNJ" ? 6 : 4).map(function (w) { return esc(w.term); }).join(code === "HNJ" ? " " : " · ") + '</span>' +
             '<span class="sub2"><span class="mono-id">' + s.id + '</span>' + (tail ? ' · ' + esc(tail) : '') + ' · TEST ' + st.testN + '/' + s.words.length + '</span>' +
             // 점: 흰색 = 끝까지 마친 TEST에서 답함(DONE 조건) · 회색 = 풀어 봤지만 아직 TEST에서는 안 답함 · 어두움 = 안 봄
-            '<span class="dots" aria-label="TEST에서 답한 단어 ' + st.testN + '/' + s.words.length + ', 풀어 본 단어 ' + seen + '/' + s.words.length + '">' +
+            '<span class="dots" aria-label="TEST에서 답한 ' + (code === "HNJ" ? '한자 ' : '단어 ') + st.testN + '/' + s.words.length + ', 풀어 본 ' + (code === "HNJ" ? '한자 ' : '단어 ') + seen + '/' + s.words.length + '">' +
               s.words.map(function (w) { return '<i' + (st.testWords[w.id] ? ' class="t"' : seenW[w.id] ? ' class="on"' : '') + '></i>'; }).join("") + '</span>' +
           '</span>' +
           '<span class="status ' + st.status + '">' + STATUS_LABEL[st.status] + '</span></a>';
@@ -1336,7 +1352,7 @@
   /* ── PLAY ────────────────────────────────────────────── */
   function noop() {}
   var leavePlay = noop;   // 답하지 않고 문제를 떠날 때 본 시간을 적어 둔다
-  window.addEventListener("pagehide", function () { if (state.ui.play && leavePlay !== noop) { leavePlay(); if ((+state.ui.play.index || 0) > 0 && !movedElsewhere(state.ui.play)) saveActive(); } });
+  window.addEventListener("pagehide", function () { if (state.ui.play && leavePlay !== noop) { leavePlay(); if (!movedElsewhere(state.ui.play)) saveActive(); } });
   var keyHandler = null;
   // inKey: 지금 처리 중인 입력이 키보드에서 왔는지 (입력 잠금 시간을 키보드·클릭에 따로 쓰기 위해)
   var inKey = false;
@@ -1359,10 +1375,14 @@
     var s = state.ui.play;
     if (!s) { var k = loadPlaying(); if (k && state.active[k]) s = state.ui.play = state.active[k]; }   // 새로고침해도 이어서
     if (s) savePlaying(s.review ? reviewKey(s.review.subject, s.review.setId) : s.setId);
-    if (!s) { go("#/problems", true); return; }
+    if (!s) {   // 이어 풀 것이 없으면(다른 탭에서 끝냈거나 버림) 풀던 세트나 복습 화면으로, 그것도 모르면 과목 선택으로
+      var was = loadPlaying() || "", rk = /^REVIEW_(ENG|HNJ)(?:_(.+))?$/.exec(was); savePlaying(null);
+      go(SETS[was] ? "#/set/" + was : rk ? reviewHref({ subject: rk[1], setId: rk[2] }) : "#/problems", true); return;
+    }
     if (s.index >= s.queue.length) { finishSession(s); return; }
     var p = s.queue[s.index], t0 = performance.now(), revealed = false, busy = false;
-    var here = s.recordIds[s.index] ? recById(s.recordIds[s.index]) : null;   // 이전으로 돌아온 문제면 앞서 낸 답
+    var rid = s.recordIds[s.index], here = rid ? recById(rid) : null;   // 이전으로 돌아온 문제면 앞서 낸 답
+    var fixed = !!rid && (!here || locked(here));   // 이미 계정에 올라간 답(로그아웃했다 다시 들어온 경우 등): 볼 수만 있고 바꿀 수 없다
     var qi = s.index, before = Math.max(+(s.spent || (s.spent = {}))[qi] || 0, (here && here.durationMs) || 0);
     leavePlay = function () { leavePlay = noop; if (!revealed && !busy) s.spent[qi] = elapsed(); };
     // 새 문제가 뜬 직후 잠깐은 입력을 받지 않는다: 앞 문제에서 연달아 누른 키·두 번 탭이
@@ -1383,7 +1403,11 @@
       if (!movedElsewhere(s)) return true;
       leavePlay = noop; setKeys(null); state.ui.play = null; savePlaying(null);
       state.activeAll = loadActive(); ownVer++;
-      toast("다른 탭에서 이어 푼 세션입니다.\n세트 화면에서 이어 풀 수 있습니다.");
+      var x = state.active[s.review ? reviewKey(s.review.subject, s.review.setId) : s.setId];
+      toast(x && x.id === s.id ? "다른 탭에서 이어 푼 세션입니다.\n" + (s.review ? "복습" : "세트") + " 화면에서 이어 풀 수 있습니다." :
+        // 다른 탭에서 로그인하거나 로그아웃해서 주인이 바뀐 경우: 세션은 원래 주인에게 그대로 있다
+        Object.keys(state.activeAll).some(function (o) { return Object.keys(state.activeAll[o]).some(function (k) { return state.activeAll[o][k].id === s.id; }); }) ?
+          (authUser ? "다른 탭에서 로그인해 멈췄습니다.\n풀던 문제는 로그인 전 기록에 남아 있습니다." : "다른 탭에서 로그아웃해 멈췄습니다.\n다시 로그인하면 이어 풀 수 있습니다.") : "다른 탭에서 끝냈거나 버린 세션입니다.");
       go(s.review ? reviewHref(s.review) : "#/set/" + s.setId, true); reloadFromStore(true);
       return false;
     }
@@ -1402,13 +1426,13 @@
         '<div class="stage enter" id="stage"></div>' +
         '<div class="play-foot"><button class="btn" id="quit" aria-label="중단하고 나가기"><span class="wide-only">중단하고 </span>나가기</button>' +
           (s.mode === "TEST" ? '<button class="btn" id="prev"' + (s.index > 0 ? '' : ' disabled') + ' aria-label="이전 문제로 돌아가기">이전 <span class="key">←</span></button>' : '') +
-          (here ? '<button class="btn" id="skip" aria-label="' + (here.result === "skipped" ? '건너뛴 채로' : '고른 답 그대로') + ' 다음 문제로">다음 <span class="key">→</span></button>'
+          (rid ? '<button class="btn" id="skip" aria-label="' + (here && here.result === "skipped" ? '건너뛴 채로' : '고른 답 그대로') + ' 다음 문제로">다음 <span class="key">→</span></button>'
                                              : '<button class="btn" id="skip">건너뛰기 <span class="key">Esc</span></button>') + '</div>' +
       '</div>';
 
     var stage = $("#stage");
     var longest = p.promptKind === "en" ? Math.max.apply(null, String(p.prompt).split(/\s+/).map(function (x) { return x.length; })) : 0;
-    var promptFit = longest > 10 ? ' style="font-size:min(clamp(40px, 9vw, 64px), calc((100vw - 40px) / ' + (longest * .6).toFixed(1) + '))"' : '';   // 긴 단어가 두 줄로 갈라지지 않게
+    var promptFit = longest > 10 ? ' style="--fit:calc((100vw - 40px) / ' + (longest * .6).toFixed(1) + ')"' : '';   // 긴 단어가 두 줄로 갈라지지 않게
     var promptCls = "prompt " + (p.promptKind === "hanja" ? "hanja" : p.promptKind === "ko" ? "ko" : "en");
     // 들어온 화면으로 되돌아간다(방문 기록에 문제 화면이 쌓이지 않게). 다른 데서 들어왔으면 세트·복습 화면으로 바꿔 끼운다
     $("#quit").onclick = function () {
@@ -1429,11 +1453,9 @@
       addRecord(s, p, null, "skipped", elapsed()); next();
     };
     // TEST: 이전 문제로 돌아가기. 답은 그대로 남아 있고(점선 표시), 다른 보기를 고를 때만 바뀐다.
-    // 이미 계정에 올라간 답(또는 올리는 중)은 서버와 어긋나므로 바꾸지 않는다.
+    // 이미 계정에 올라간 답(또는 올리는 중)은 서버와 어긋나므로 바꾸지 않는다. 돌아가서 보는 것은 된다(fixed).
     if ($("#prev")) $("#prev").onclick = function () {
       if (busy || !ready() || s.index <= 0) return;
-      var r = recById(s.recordIds[s.index - 1]);
-      if (r && locked(r)) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
       busy = true; s.spent[qi] = elapsed(); s.index--; persist(); next();
     };
 
@@ -1486,7 +1508,7 @@
           '<div class="reveal">' +
             '<div class="k">ANSWER</div><div class="a ' + (p.answerKind === "hanja" ? "hanja" : "") + '">' + esc(p.answer) + '</div>' +
             (p.accepted.length > 1 ? '<div class="sub">이것도 정답: ' + esc(p.accepted.slice(1).join(", ")) + '</div>' : '') +
-            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : twin ? '입력한 <b>' + esc(twin.term) + '</b>에도 같은 뜻이 있습니다.<br>맞음을 골라도 됩니다.' : '입력한 답이 정답과 다릅니다.<br>' + (TOUCH ? '오타이거나 뜻이 맞으면 맞음을 고르세요.' : '오타이거나 뜻이 맞으면 1, 틀렸으면 2를 누르세요.')) + '</div>' : '') +
+            (typed ? '<div class="match">' + (match ? '입력한 답이 정답과 같습니다.' : twin ? '입력한 <b>' + esc(twin.term) + '</b>에도 같은 뜻이 있습니다. <br>맞음을 골라도 됩니다.' : '입력한 답이 정답과 다릅니다. <br>' + (TOUCH ? '오타이거나 뜻이 맞으면 맞음을 고르세요.' : '오타이거나 뜻이 맞으면 1, 틀렸으면 2를 누르세요.')) + '</div>' : '') +
             '<div class="btn-row" style="justify-content:center;margin-top:24px">' +
               '<button class="btn" id="right">맞음 <span class="key">1</span></button>' +   // 왼쪽부터 1, 2
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
@@ -1499,6 +1521,7 @@
         if (match) $("#right").focus();
         else { var rv = app.querySelector(".reveal"); if (rv) { rv.tabIndex = -1; rv.focus({ preventScroll: true }); } }
         revealedAt = performance.now();
+        try { $("#right").scrollIntoView({ block: "nearest" }); } catch (e) {}   // 낮은 화면(가로로 눕힌 휴대폰)에서 아래로 밀려나 있으면 보이게
       };
       if (seen) {
         if (seen.typed) { input.value = seen.typed; $("#iw").hidden = false; }
@@ -1529,12 +1552,13 @@
     } else { // TEST
       stage.innerHTML =
         '<div class="' + promptCls + '"' + promptFit + '>' + esc(p.prompt) + '</div>' +
-        '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + (here && here.result === "skipped" ? '<br>앞서 건너뛴 문제입니다.' : '') + '</div>' +
+        '<div class="ask">' + esc(String(p.ask).replace("떠올리세요", "고르세요")) + (here && here.result === "skipped" ? '<br>앞서 건너뛴 문제입니다.' : '') + (fixed ? '<br>이미 계정에 저장되어 바꿀 수 없습니다.' : '') + '</div>' +
         '<div class="choices">' + p.choices.map(function (c, i) {
           var was = here && here.result !== "skipped" && here.userAnswer === c;   // 돌아왔을 때 앞서 고른 답 표시
-          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + esc(p.answerKind === "ko" ? plain(c) : c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
+          return '<button class="choice ' + (p.answerKind === "hanja" ? "hanja" : "") + (was ? ' was' : '') + '" data-i="' + i + '"' + (fixed ? ' disabled' : '') + '><span class="n">' + (i + 1) + '</span><span>' + esc(p.answerKind === "ko" ? plain(c) : c) + '</span>' + (was ? '<span class="was-tag">앞서 고른 답</span>' : '') + '</button>';
         }).join("") + '</div>';
       var pick = function (i) {
+        if (fixed) { toast("이미 계정에 저장된 답이라 바꿀 수 없습니다."); return; }
         var c = p.choices[i]; if (c == null || busy || !ready()) return;
         busy = true;
         var ms = elapsed();
@@ -1550,7 +1574,7 @@
         if (/^[1-4]$/.test(e.key)) { e.preventDefault(); pick(+e.key - 1); }
         else if (e.key === "Escape" || e.key === "s" || e.key === "S") { e.preventDefault(); $("#skip").click(); }   // 건너뛰기: 두 모드 모두 Esc (S도 됨)
         else if ((e.key === "ArrowLeft" || e.key === "Backspace") && $("#prev") && !$("#prev").disabled) { e.preventDefault(); $("#prev").click(); }
-        else if (e.key === "ArrowRight" && here) { e.preventDefault(); $("#skip").click(); }
+        else if (e.key === "ArrowRight" && rid) { e.preventDefault(); $("#skip").click(); }
       });
     }
   }
@@ -1566,9 +1590,11 @@
   function viewResult(id) {
     var sum = mine().s.filter(function (s) { return s.id === id; })[0];
     if (!sum) { viewNotFound("결과를 찾을 수 없습니다.\n다른 기기나 다른 계정의 기록이거나, 이미 지워진 결과입니다."); return; }
-    var L = lifetime(), recs = mine().r.filter(function (r) { return r.sessionId === id; });
+    var recs = mine().r.filter(function (r) { return r.sessionId === id; });
     var wrong = recs.filter(function (r) { return r.result !== "correct"; });
-    var before = L.attempts - sum.attempts;
+    // 그때의 누적: 이 세션을 끝낸 때까지 답한 다른 문제. 나중에 다시 열어도 숫자가 바뀌지 않는다
+    var end = sum.endedAt || (recs.length ? recs[recs.length - 1].at : ""), before = 0;
+    mine().r.forEach(function (r) { if (r.sessionId !== id && isAttempt(r) && r.at <= end) before++; });
     var rv = sum.review;
     var sp = speedOf(recs), nx = rv ? null : nextSet(sum.setId);
     var isH = rv ? rv.subject === "HNJ" : sum.setId.indexOf("HNJ") === 0;
@@ -1602,7 +1628,7 @@
         '</div>' +
         '<div class="lifetime-block">' +
           '<p class="eyebrow">LIFETIME RECORD</p>' +
-          '<div class="big-num">' + fmt(L.attempts) + '</div>' +
+          '<div class="big-num">' + fmt(before + sum.attempts) + '</div>' +
           '<div class="sub">누적 문제 풀이</div>' +
           '<canvas class="grid-canvas" id="grid" aria-label="기존 기록 ' + before + '개와 이번 기록 ' + sum.attempts + '개"></canvas>' +
           '<div class="legend"><span><i style="background:#3a3a3a"></i>기존 ' + fmt(before) + '</span><span><i style="background:#fff"></i>이번 ' + fmt(sum.attempts) + '</span></div>' +
@@ -1616,7 +1642,7 @@
         '<div class="btn-row result-actions">' + (function () {
           var retryB = wrong.length ? '<button class="btn' + (toTest.length ? '' : ' solid') + '" id="retry">' + (function () {
             var sk = wrong.filter(function (r) { return r.result === "skipped"; }).length, wr = wrong.length - sk;
-            return sk ? '다시 풀기 · 틀림 ' + wr + ' · 건너뜀 ' + sk : '오답만 다시 풀기 · ' + wr;
+            return !sk ? '오답만 다시 풀기 · ' + wr : !wr ? '건너뛴 문제 다시 풀기 · ' + sk : '다시 풀기 · 틀림 ' + wr + ' · 건너뜀 ' + sk;
           })() + '</button>' : '';
           var nextB = nx ? '<a class="btn' + (wrong.length ? '' : ' solid') + '" href="#/set/' + nx.id + '">다음 세트 · ' + nx.id + '</a>' : '';
           var backB = rv ? '<a class="btn' + (wrong.length || toTest.length ? '' : ' solid') + '" href="' + reviewHref(rv) + '">' + (leftDue ? (rv.setId ? '남은 복습 ' : '오늘 남은 복습 ') + leftDue + '개' : '복습 화면으로') + '</a>'
@@ -1711,7 +1737,7 @@
           '</ul>' +
         '</section>' +
         (ri.due.length ? '<section class="rec-sec"><p class="eyebrow">' + (more ? '더 하기 ' : '이번 복습 ') + n + '개</p><div class="wordlist rv-words">' +
-          ids.map(function (id) { var w = WORDS[id]; return '<button type="button" class="w" data-word="' + esc(id) + '" aria-label="' + esc(w.term) + ' 풀이 이력"><span class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</span><span class="mean">' + esc(w.meaning) + '</span></button>'; }).join("") + '</div></section>'
+          ids.map(function (id) { var w = WORDS[id]; return '<button type="button" class="w" data-word="' + esc(id) + '" aria-label="' + esc(w.term + " " + w.meaning) + ', 풀이 이력"><span class="term ' + (isH ? "hanja" : "en") + '">' + esc(w.term) + '</span><span class="mean">' + esc(w.meaning) + '</span></button>'; }).join("") + '</div></section>'
           : '<div class="empty">' + (ri.seen ? '지금은 복습할 ' + noun + '가 없습니다.<br>' + (ri.later ? '오늘 늦게 ' + ri.later + '개가 더 나옵니다.' : ri.tomorrow ? '내일 ' + ri.tomorrow + '개가 돌아옵니다.' : '') : '아직 푼 ' + noun + '가 없습니다.<br>세트를 먼저 풀면 여기에 복습할 ' + noun + '가 쌓입니다.') + '</div>') +
         '<div class="opts" style="margin-top:24px"><div class="row"><span class="lbl">DIRECTION' + info(subject === "HNJ" ? "DIRECTION_H" : "DIRECTION") + '</span>' +
           [["F", isH ? "한자 → 훈음" : "영어 → 뜻"], ["R", isH ? "훈음 → 한자" : "뜻 → 영어"], ["mix", "혼합"]].map(function (d) { return '<button class="chip' + (dirOf(subject) === d[0] ? ' on' : '') + '" data-dir="' + d[0] + '">' + d[1] + '</button>'; }).join("") + '</div></div>' +
@@ -1814,7 +1840,11 @@
   }
   var whenReady = initStorage().then(function () { storageReady = true; });
   // 첫 화면은 로그인 상태를 확인한 뒤 그린다 (로그인 전 기록이 잠깐 보였다 바뀌지 않도록)
-  var authInitDone, authInit = new Promise(function (res) { authInitDone = res; setTimeout(res, 1500); });
+  var authInitDone, authInit = new Promise(function (res) { authInitDone = res;
+    // 로그인해 둔 기기에서 인터넷이 느리면 더 기다린다: 로그인 전 화면을 먼저 그리면 풀던 화면에서 밀려나고 기록이 비어 보인다
+    var kept = false; try { kept = Object.keys(localStorage).some(function (k) { return /^sb-.+-auth-token$/.test(k); }); } catch (e) {}
+    setTimeout(res, kept ? 8000 : 1500);
+  });
   if (sb) {
     sb.auth.onAuthStateChange(function (event, session) { if (event === "SIGNED_OUT" && leaving) { leaving(); return; } whenReady.then(function () {
       var u = session ? session.user : null;
@@ -1839,7 +1869,8 @@
 
   /* 앱 안의 브라우저(카카오톡, 인스타그램 등)에서는 구글이 로그인을 막는다. 기록도 그 앱 안에 따로 쌓이므로 보통 브라우저로 열도록 알린다. */
   var UA = navigator.userAgent || "";
-  var INAPP = /KAKAOTALK/i.test(UA) ? "카카오톡" : /Instagram/i.test(UA) ? "인스타그램" : /FBAN|FBAV|FB_IAB/i.test(UA) ? "페이스북" : /NAVER\(inapp/i.test(UA) ? "네이버 앱" : /DaumApps/i.test(UA) ? "다음 앱" : /\bLine\//i.test(UA) ? "라인" : /; wv\)/.test(UA) ? "이 앱" : null;
+  var INAPP = /KAKAOTALK/i.test(UA) ? "카카오톡" : /Instagram/i.test(UA) ? "인스타그램" : /FBAN|FBAV|FB_IAB/i.test(UA) ? "페이스북" : /NAVER\(inapp/i.test(UA) ? "네이버 앱" : /DaumApps/i.test(UA) ? "다음 앱" : /\bLine\//i.test(UA) ? "라인" : /Barcelona/.test(UA) ? "스레드" : /musical_ly|BytedanceWebview|TikTok|trill_/i.test(UA) ? "틱톡" :
+    /; wv\)/.test(UA) || (/iPhone|iPad|iPod/.test(UA) && !/Safari\//.test(UA) && navigator.standalone !== true) ? "이 앱" : null;
   function inappNote() {
     return !INAPP ? '' : '<div class="notice" id="inapp">' + INAPP + ' 안에서는 구글 로그인이 막힐 수 있습니다.<br>크롬이나 사파리에서 mjtheking.site를 열어 로그인해 주세요.' +
       '<div class="btn-row" style="margin-top:12px"><button class="btn" id="open-out" type="button">' + (INAPP === "카카오톡" ? '다른 브라우저로 열기' : '주소 복사') + '</button></div></div>';
@@ -2141,9 +2172,11 @@
     $("#logout").onclick = function () {
       ask({ lines: ["로그아웃할까요?"], note: "함께 쓰는 기기에서 다른 사람이 보지 못하도록\n이 기기에서는 이 계정의 기록을 지웁니다.\n기록은 서버에 있어서 다시 로그인하면 돌아옵니다.", confirm: "로그아웃",
         onConfirm: function () {
-          var id = authUser.id;
+          var id = authUser.id, b = $("#logout");
+          if (b) { b.disabled = true; b.textContent = "로그아웃하는 중…"; }   // 인터넷이 느리거나 끊겨 있으면 몇 초 걸린다
           // 돌고 있는 동기화가 있으면 끝난 뒤에, 풀고 있던 TEST의 답까지 모두 올리고 지운다
-          (syncRun || Promise.resolve()).then(function () { return syncNow(true); }).then(function () { return forgetAccountHere(id); }).then(function (left) {
+          (syncRun || Promise.resolve()).then(function () { return syncNow(true); }).then(function () { return sync.gone === id ? null : forgetAccountHere(id); }).then(function (left) {
+            if (left === null) return accountGone(id);
             // local: 이 기기만 로그아웃한다(다른 기기의 로그인은 그대로). 인터넷이 끊겨 있어도 이 기기의 로그인 정보는 지워진다
             return signOutHere().then(function () {
               toast(left ? "로그아웃했습니다.\n아직 서버에 못 보낸 기록 " + fmt(left) + "개는 이 기기에 남겨 두었습니다.\n다시 로그인하면 올라갑니다." : "로그아웃했습니다.");
@@ -2169,6 +2202,15 @@
     var left = state.records.filter(function (x) { return x.uid === id; }).length;
     return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
       .then(function () { if (IDB) bumpRev(); else persist(); return left; });
+  }
+
+  // 다른 기기에서 탈퇴한 계정: 로그아웃하고 알린다. 아직 올리지 않은 기록은 이 기기의 로그인 전 기록으로 남긴다
+  function accountGone(id) {
+    var left = state.records.some(function (x) { return x.uid === id && !x._s; });
+    sync.gone = null; keepUnsent(id);
+    return forgetAccountHere(id).then(signOutHere).then(function () {
+      toast("탈퇴한 계정이라 로그아웃했습니다." + (left ? "\n아직 올리지 않은 기록은 이 기기에 남겨 두었습니다." : "")); go("#/", true);
+    });
   }
 
   /* 회원 탈퇴: 서버 함수 delete_my_account (supabase/schema.sql 8번)로 본인 계정을 지운다.
@@ -2204,7 +2246,7 @@
    *  - 올리기: uid가 내 계정이고 아직 안 올린(_s 없음) 기록 → upsert(중복 무시)
    *  - 받기: 마지막으로 받은 시각 이후 서버에 생긴 기록 → 로컬에 없는 것만 추가
    * 로그인하지 않고 쌓은 기록(uid 없음)은 로그인할 때 계정에 넣을지 먼저 묻는다. */
-  var SYNC_BATCH = 500, syncing = false, syncRun = null, syncAgain = false, syncTimer = null;   // syncRun: 돌고 있는 동기화(Promise) · syncAgain: 끝나면 한 번 더
+  var SYNC_BATCH = 500, syncing = false, syncRun = null, syncAgain = false, syncTimer = null, syncFails = 0;   // syncRun: 돌고 있는 동기화(Promise) · syncAgain: 끝나면 한 번 더
   var sync = { status: "idle", msg: "", at: null };
   function syncMeta(id) { var all = load("sync", {}); return all[id] || {}; }
   function saveSyncMeta(id, m) { var all = load("sync", {}); all[id] = m; save("sync", all); }
@@ -2233,18 +2275,19 @@
   function solvedOf(list) { return list.filter(isAttempt).length; }
   function mineCount() { var id = authUser && authUser.id; return solvedOf(state.records.filter(function (r) { return r.uid === id; })); }
   function guestLine(g) {
-    var n = solvedOf(g), k = g.length - n;
-    return { n: n, note: k ? "건너뛴 문제 " + fmt(k) + "개의 기록도 함께 저장됩니다." : "" };
+    var n = solvedOf(g), k = g.length - n;   // 답한 것 없이 건너뛰기만 했으면 "푼 문제 0개"가 아니라 건너뛴 수로 말한다
+    return { what: n ? "푼 문제" : "건너뛴 문제", count: fmt(n || k), btn: n ? "로그인 전 풀이 " + fmt(n) + "개" : "로그인 전 기록 " + fmt(k) + "개",
+      note: n && k ? "건너뛴 문제 " + fmt(k) + "개의 기록도 함께 저장됩니다." : "" };
   }
 
   function claimThenSync() {
     if (!sb || !authUser || !consentOk(authUser)) return;
     var id = authUser.id, g = guestRecords(), meta = syncMeta(id);
     // 로그인 전 기록이 새로 생겼을 때만 다시 묻는다
-    if (!g.length || (meta.guestAskedN || 0) >= g.length) return syncNow();
+    if (!g.length || (meta.guestAskedN || 0) >= g.length || /^#\/play/.test(location.hash)) return syncNow();   // 푸는 중인 탭은 가로막지 않는다(로그인한 탭과 계정 화면에서 묻는다)
     var gl = guestLine(g);
     ask({
-      lines: ["이 기기에 로그인 전에 푼 문제가 " + fmt(gl.n) + "개 있습니다.", "이 계정에 저장할까요?"],
+      lines: ["이 기기에 로그인 전에 " + gl.what + "가 " + gl.count + "개 있습니다.", "이 계정에 저장할까요?"],
       note: (gl.note ? gl.note + "\n" : "") + "저장하면 다른 기기에서도 이 기록을 볼 수 있습니다.\n저장하지 않아도 이 기기에서는 그대로 보입니다.",
       cancel: "저장 안 함", confirm: "계정에 저장",
       onConfirm: function () { claimGuest(); }
@@ -2282,6 +2325,12 @@
     if (bytes(d) >= 1900) d.choices = null;
     return d;
   }
+  // 서버는 2024~2099년의 시각만 받는다. 기기 시계가 틀렸을 때 푼 기록 하나 때문에 한 묶음이 통째로 거절되지 않게, 벗어난 것은 올리는 시각으로 적는다(data 안의 시각은 그대로)
+  function rowAt(x) {
+    function ok(t) { return t >= Date.UTC(2024, 0, 1) && t < Date.UTC(2100, 0, 1); }
+    var t = Date.parse(x.at || x.endedAt || x.startedAt || ""), now = Date.now();
+    return new Date(ok(t) ? t : ok(now) ? now : Date.UTC(2024, 0, 1)).toISOString();
+  }
   function push(uid, table, rows) {
     var i = 0;
     function next() {
@@ -2290,7 +2339,7 @@
       var part = rows.slice(i, i + SYNC_BATCH); i += SYNC_BATCH;
       return sb.from(table).upsert(part.map(function (x) {
         var d = fitRow(Object.assign({}, x)); delete d._s;
-        return { user_id: uid, id: x.id, at: x.at || x.endedAt || x.startedAt || new Date().toISOString(), data: d };
+        return { user_id: uid, id: x.id, at: rowAt(x), data: d };
       }), { onConflict: "user_id,id", ignoreDuplicates: true }).then(function (r) {
         if (r.error) throw r.error;
         var kind = table === "pa_records" ? "records" : "sessions";
@@ -2324,7 +2373,7 @@
     upR.forEach(function (r) { sending[r.id] = 1; });
     // 서버 시계 기준 최근 받은 시각에서 1분 여유를 두고 다시 받는다 (중복은 id로 거른다)
     var since = meta.pulledAt ? new Date(Date.parse(meta.pulledAt) - 60000).toISOString() : null;
-    var added = 0, news = false;
+    var added = 0, news = false, retry = 0;
     return (syncRun = push(uid, "pa_records", upR).then(function () { return push(uid, "pa_sessions", upS); })
       .then(function () { return Promise.all([pull("pa_records", since), pull("pa_sessions", since)]); })
       .then(function (res) {
@@ -2353,12 +2402,18 @@
         sync.msg = (upR.length ? "올림 " + fmt(upR.length) + "개" : "") + (upR.length && added ? " · " : "") + (added ? "받음 " + fmt(added) + "개" : "");
         if ((added || news) && !/^#\/play/.test(location.hash) && !$(".ask-backdrop")) route();
       })
-      .catch(function (e) { sync.status = "err"; sync.msg = syncErr(e); })
-      .then(function () { syncing = false; syncRun = null; sending = Object.create(null); drawSyncBox(); if (syncAgain && sync.status === "ok") scheduleSync(300); }));
+      .then(function () { syncFails = 0; }, function (e) {
+        sync.status = "err"; sync.msg = syncErr(e);
+        // 스스로 다시 해 본다: 한 시간 한도에 걸렸으면 10분마다, 그 밖의 오류는 1분, 2분, 4분… (30분까지). 계정 총량을 넘은 것은 기다려도 풀리지 않으므로 뺀다
+        var m = String((e && e.message) || e); syncFails++;
+        if ((e && e.code === "23503") || /foreign key/i.test(m)) { sync.gone = uid; return; }   // 서버에 이 계정이 없다(다른 기기에서 탈퇴)
+        retry = /PA_LIMIT_TOTAL/.test(m) ? 0 : /PA_LIMIT_RATE/.test(m) ? 600000 : Math.min(1800000, 60000 * Math.pow(2, syncFails - 1));
+      })
+      .then(function () { syncing = false; syncRun = null; sending = Object.create(null); drawSyncBox(); if (syncAgain && sync.status === "ok") scheduleSync(300); else if (retry) scheduleSync(retry); if (sync.gone === uid && all !== true) return accountGone(uid); }));
   }
   function drawSyncBox() {
     var box = $("#sync-box"); if (!box || !authUser) return;
-    var meta = syncMeta(authUser.id), gRec = guestRecords(), g = solvedOf(gRec), mine = mineCount(), held = heldRecords(), wait = 0;
+    var meta = syncMeta(authUser.id), gRec = guestRecords(), mine = mineCount(), held = heldRecords(), wait = 0;
     var notSent = state.records.filter(function (r) { if (r.uid !== authUser.id || r._s) return false; if (held[r.id]) { wait++; return false; } return true; }).length;
     box.innerHTML =
       '<div class="kv acc-kv">' +
@@ -2370,12 +2425,12 @@
          sync.status === "err" ? esc(sync.msg) :
          meta.lastSync ? "마지막 동기화: " + new Date(meta.lastSync).toLocaleString("ko-KR") + (sync.msg ? " · " + esc(sync.msg) : "") : "아직 동기화하지 않았습니다.") + (wait ? '<br>지금 풀고 있는 TEST의 기록 ' + fmt(wait) + '개는 다 풀면 올립니다.' : '') + '</p>' +
       '<div class="btn-row" style="margin-top:16px"><button class="btn solid" id="sync-now"' + (syncing ? ' disabled' : '') + '>지금 동기화</button>' +
-        (gRec.length ? '<button class="btn" id="sync-claim">로그인 전 풀이 ' + fmt(g) + '개 계정에 저장</button>' : '') + '</div>' +
+        (gRec.length ? '<button class="btn" id="sync-claim">' + guestLine(gRec).btn + ' 계정에 저장</button>' : '') + '</div>' +
       '<p class="sub" style="margin:12px 0 0">세트를 끝낼 때마다 자동으로 동기화됩니다.<br>다른 기기에서 같은 계정으로 로그인하면 기록이 합쳐집니다.</p>';
     $("#sync-now").onclick = function () { syncNow(); };
     var c = $("#sync-claim"); if (c) c.onclick = function () {
       var gl = guestLine(gRec);
-      ask({ lines: ["로그인 전에 푼 문제 " + fmt(gl.n) + "개를", "이 계정에 저장할까요?"], note: gl.note, confirm: "계정에 저장", onConfirm: claimGuest });
+      ask({ lines: ["로그인 전에 " + gl.what + " " + gl.count + "개를", "이 계정에 저장할까요?"], note: gl.note, confirm: "계정에 저장", onConfirm: claimGuest });
     };
   }
   window.addEventListener("online", function () { scheduleSync(1000); });
@@ -2454,7 +2509,7 @@
     if ($("#wipe")) $("#wipe").onclick = function () {
       ask({
         lines: ["이 기기에 저장된 기록을 모두 지울까요?"],
-        note: "지금까지 푼 문제 " + fmt(solvedOf(guestRecords())) + "개와 A4, 복습 일정, 풀다 만 문제가 사라집니다.\n되돌릴 수 없습니다.", confirm: "지우기", danger: true,
+        note: (solvedOf(guestRecords()) ? "지금까지 푼 문제 " + fmt(solvedOf(guestRecords())) + "개와 A4, 복습 일정, 풀다 만 문제" : "건너뛴 기록과 풀다 만 문제") + "가 사라집니다.\n되돌릴 수 없습니다.", confirm: "지우기", danger: true,
         onConfirm: function () { wipeGuest().then(function () { toast("이 기기의 기록을 지웠습니다."); if (/^#\/record/.test(location.hash)) route(); }); }
       });
     };
@@ -2492,5 +2547,9 @@
 
   app.innerHTML = '<div class="wrap"><p class="sub">불러오는 중…</p></div>';
   whenReady.then(function () { return authInit; }).then(route);
+  // 한자 글꼴 목록은 크기가 커서(90KB) 첫 화면을 그린 뒤에 받는다. 한자 말고는 쓰는 곳이 없다
+  whenReady.then(function () { return authInit; }).then(function () {
+    var l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500&display=swap"; document.head.appendChild(l);
+  });
   window.addEventListener("pagehide", function () { flushIdb(); });
 })();
