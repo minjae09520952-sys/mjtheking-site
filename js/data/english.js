@@ -655,5 +655,9 @@ window.PA_NOT = [
   "obscure cryptic",
   "prevalent dominant",
   "remnant relic",
-  "affluent lavish"
+  "affluent lavish",
+  "turmoil frenzy",
+  "chaos frenzy",
+  "envision contemplate",
+  "envision anticipate"
 ];

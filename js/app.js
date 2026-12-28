@@ -58,6 +58,9 @@
     x.recordIds = Array.isArray(x.recordIds) ? x.recordIds.filter(function (id) { return RX.id.test(id); }) : [];
     var sp = {}; Object.keys(x.spent && typeof x.spent === "object" ? x.spent : {}).forEach(function (i) { if (/^\d{1,3}$/.test(i) && x.spent[i] >= 0 && x.spent[i] <= 864e5) sp[i] = +x.spent[i]; }); x.spent = sp;   // 문제마다 본 시간
     x.index = Math.max(0, Math.min(Math.floor(+x.index || 0), x.queue.length));
+    var sh = x.shown;   // RECALL: 지금 문제의 정답을 이미 봤는지
+    if (x.mode === "RECALL" && sh && typeof sh === "object" && sh.i === x.index && sh.ms >= 0 && sh.ms <= 864e5) x.shown = { i: sh.i, typed: typeof sh.typed === "string" ? sh.typed.slice(0, 60) : "", ms: +sh.ms };
+    else delete x.shown;
     return true;
   }
   function loadActive() {           // 주인별 진행 중 세션: { guest | userId : { setId: 세션 } }
@@ -296,7 +299,7 @@
     DIRECTION_H: ["DIRECTION", "문제를 어느 쪽으로 낼지 고릅니다. \"한자 → 훈음\"은 한자를 보고 훈음을 맞히고, \"훈음 → 한자\"는 훈음을 보고 한자를 맞힙니다. 혼합은 두 가지를 섞어서 냅니다."],
     LEVEL: ["LEVEL", "난이도입니다. 영어는 초급, 중급, 고급, 심화 순서이고, 한자는 한자능력검정시험 급수(8급부터 5급까지)를 따릅니다."],
     ATTEMPTS: ["ATTEMPTS", "이 세트에서 답한 문제 수입니다. 같은 문제를 여러 번 풀면 그만큼 셉니다. 건너뛴 문제는 세지 않습니다."],
-    SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다. 틀린 문제만 다시 푼 것은 세지 않습니다."],
+    SESSIONS: ["SESSIONS", "이 세트를 끝까지 푼 횟수입니다. 한 번 다 풀 때마다 1씩 늘어납니다. 틀리거나 건너뛴 문제만 다시 푼 것은 세지 않습니다."],
     CORRECT: ["CORRECT", "맞힌 문제 수 / 답한 문제 수입니다. 건너뛴 문제는 빼고 셉니다."],
     SPEED: ["SPEED", "TEST에서 얼마나 빨리 맞혔는지 보는 점수입니다. 1.5초 안에 맞히면 100점, 10초가 넘으면 0점이고, 그 사이는 빠를수록 높습니다. 틀린 문제는 0점이고, 답한 문제 전체의 평균을 냅니다."],
     SKIPPED: ["SKIPPED", "답하지 않고 넘긴 문제 수입니다. 건너뛴 문제는 풀이 수에 들어가지 않고, 다시 풀기로 나중에 풀 수 있습니다."],
@@ -1283,6 +1286,7 @@
       dirty.records = dirty.records.filter(function (x) { return x.id !== oldId; });
       idbDel("records", [oldId]); ownVer++;
     }
+    delete s.shown;
     s.recordIds[s.index] = r.id;
     state.records.push(r); markDirty("records", r);
     s.index++; persist();
@@ -1442,11 +1446,18 @@
           el.addEventListener("mousedown", function (e) { if (document.activeElement === input) e.preventDefault(); });
         });
       }
-      if (typing) input.focus();
+      // 정답을 본 채로 나갔다가 이어 풀거나 새로고침한 문제: 정답을 다시 펼쳐 둔다(안 본 것처럼 건너뛸 수 없게)
+      var seen = s.shown && s.shown.i === s.index ? s.shown : null;
+      if (typing && !seen) input.focus();
       var reveal = function () {
         var typed = input.value.trim();
         // 답을 입력했으면 이 문제를 보고 누른 것이 분명하므로 잠금 없이 바로 확인한다
-        if (revealed || busy || !input.isConnected || !(typed ? still() : ready())) return; revealed = true; $("#skip").disabled = true;
+        if (revealed || busy || !input.isConnected || !(typed ? still() : ready())) return;
+        s.shown = { i: s.index, typed: typed, ms: elapsed() }; saveActive();
+        show(typed, s.shown.ms);
+      };
+      var show = function (typed, ms) {
+        revealed = true; $("#skip").disabled = true;
         var match = typed && p.accepted.some(function (a) { return sameAnswer(a, typed); });
         var twin = typed && !match && p.answerKind === "en" ? sameMeaningWord(typed, p.prompt) : null;
         input.disabled = true; var tb = $("#typeit"); if (tb) tb.hidden = true; var to = $("#typeoff"); if (to) to.hidden = true;
@@ -1460,7 +1471,6 @@
               '<button class="btn" id="wrong">틀림 <span class="key">2</span></button>' +
             '</div>' +
           '</div>';
-        var ms = elapsed();
         $("#right").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "correct", ms); next(); };
         $("#wrong").onclick = function () { if (busy || !canJudge()) return; busy = true; addRecord(s, p, typed || null, "wrong", ms); next(); };
         // 입력한 답이 맞을 때만 "맞음"에 포커스(Enter로 넘어감). 다르거나 입력이 없으면 어느 쪽에도 두지 않는다: 오타 하나에 Enter로 틀림이 기록되지 않게
@@ -1469,7 +1479,11 @@
         else { var rv = app.querySelector(".reveal"); if (rv) { rv.tabIndex = -1; rv.focus({ preventScroll: true }); } }
         revealedAt = performance.now();
       };
-      $("#reveal").onclick = reveal;
+      if (seen) {
+        if (seen.typed) { input.value = seen.typed; $("#iw").hidden = false; }
+        show(seen.typed, seen.ms);
+        if (typeof T !== "number") revealedAt += 230;   // "이어 풀기"를 두 번 누른 입력이 채점이 되지 않게 조금 더 막는다
+      } else $("#reveal").onclick = reveal;
       var composedEnter = false;
       input.addEventListener("compositionend", function () { if (composedEnter) { composedEnter = false; setTimeout(reveal, 30); } });
       setKeys(function (e) {
@@ -1814,7 +1828,7 @@
     if (window.google && google.accounts && google.accounts.id) return Promise.resolve(true);
     if (gisLoad) return gisLoad;
     gisLoad = new Promise(function (res) {
-      var sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client"; sc.async = true;
+      var sc = document.createElement("script"); sc.src = "https://accounts.google.com/gsi/client?hl=ko"; sc.async = true;
       var t = setTimeout(function () { res(false); }, 5000);
       sc.onload = function () { clearTimeout(t); res(!!(window.google && google.accounts && google.accounts.id)); };
       sc.onerror = function () { clearTimeout(t); gisLoad = null; res(false); };
