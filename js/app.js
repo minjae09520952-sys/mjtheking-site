@@ -302,7 +302,7 @@
     SKIPPED: ["SKIPPED", "답하지 않고 넘긴 문제 수입니다. 건너뛴 문제는 풀이 수에 들어가지 않고, 다시 풀기로 나중에 풀 수 있습니다."],
     TODAY: ["TODAY", "오늘 답한 문제 수입니다. 자정이 지나면 0부터 다시 셉니다. 아래 막대는 최근 7일 동안 날마다 푼 문제 수입니다."],
     LIFETIME: ["LIFETIME", "지금까지 답한 문제를 모두 더한 수입니다. 틀린 문제도 노력이라 함께 셉니다. 건너뛴 문제는 세지 않습니다."],
-    PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 한 장에 약 650문제가 들어갑니다."],
+    PAPER: ["PAPER · A4", "지금까지 푼 문제를 A4 종이에 실제 글자 크기(7pt)로 빽빽하게 적으면 몇 장이 되는지 보여 줍니다. 문제를 이어 적다가 다음 문제를 적을 자리가 모자라면 다음 장으로 넘어가므로, 한 장에 들어가는 문제 수는 단어 길이에 따라 다릅니다."],
     SYNC: ["SYNC", "이 기기에서 푼 기록을 계정에 올리고, 다른 기기에서 푼 기록을 받아 옵니다. UNSENT는 아직 계정에 올리지 못한 기록 수입니다. 풀고 있는 TEST의 답은 다 푼 뒤에 올립니다."]
   };
   // i는 다른 버튼·링크 안에 넣지 않는다(버튼 안의 버튼). 카드·시작 바에서는 감싸는 칸 안에 형제로 두고 자리만 겹친다.
@@ -495,33 +495,59 @@
     var days = Object.keys(byDay), best = 0; days.forEach(function (k) { if (byDay[k] > best) best = byDay[k]; });
     return { attempts: attempts, correct: correct, skipped: skipped, unique: Object.keys(uniq).length, seen: uniq, days: days.length, best: best, byDay: byDay };
   }
-  /* PAPER: 푼 문제를 A4에 빽빽하게(글 흐름 · 7pt · 1단) 이어 적으면 몇 장인지.
-   * 실제 A4 PDF로 뽑아 센 값: 한 장에 약 647문제 (2026-12-20 측정). 나중에 A4 출력을 만들면 같은 배치를 쓴다. */
-  var PAPER_PER_PAGE = 647;
-  // 종이에 적힐 한 문제: "번호 단어 뜻 ○". 번호는 장마다 1부터 (장마다 들어가는 양이 같도록)
-  function paperEntry(r, i, pend) {
-    var w = WORDS[r.wordId];
-    return (i % PAPER_PER_PAGE + 1) + " " + (w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || "")) + (pend && pend[r.id] ? " ·" : r.result === "correct" ? " ○" : " ✕");   // 진행 중 TEST는 채점 전이라 ·
+  /* PAPER: 푼 문제를 A4에 7pt로 빽빽하게(글 흐름 · 1단 · 여백 10mm) 이어 적은 종이.
+   * 장마다 문제 수를 정해 두지 않는다. 문제를 하나씩 적어 가다가 다음 문제가 남은 자리에 다 들어가지 않으면 다음 장으로 넘긴다.
+   * 자리는 화면이 아니라 실제 A4 크기로 잰다: 글자 폭은 Pretendard 400에서 읽은 표(1/1000em)라 어느 기기에서나 장 수가 같다.
+   * 채점 표시(○ ✕ ·)는 모두 ○의 폭으로 쳐서, TEST가 채점되어 표시가 바뀌어도 배치가 밀리지 않는다. */
+  var MARK_W = 871, A4_W = 76940, A4_LINES = 75;   // 한 줄 190mm = 76.94em, 한 장 277mm에서 머리글을 빼고 7pt × 1.45 줄로 75줄
+  var CH_W = [251,257,379,600,607,862,609,201,341,341,471,627,258,433,254,334,596,438,587,617,624,597,613,552,606,613,254,254,627,627,627,479,880,646,619,693,686,567,557,709,706,244,516,621,533,853,718,727,604,727,608,607,611,707,646,915,612,634,595,341,334,341,442,425,469,535,591,529,591,553,337,579,562,218,218,517,218,834,557,567,579,579,350,496,340,553,529,777,513,529,513,341,306,341,627];
+  function textW(t) {
+    for (var w = 0, i = 0, c; i < t.length; i++) { c = t.charCodeAt(i); w += c >= 0xAC00 && c <= 0xD7A3 ? 864 : c >= 32 && c < 127 ? CH_W[c - 32] : c === 0xB7 ? 254 : 1000; }
+    return w;
   }
-  /* PAPER: 푼 문제를 A4에 7pt로 빽빽하게 이어 적은 종이.
-   * 홈: 지금 채우는 장을 실제 글자 크기로 크게 보여 주고, 누르면 RECORD에서 펼쳐진 채로 열린다.
+  function tokensW(t) { return t.split(/\s+/).filter(Boolean).map(textW); }
+  // 종이에 적힐 한 문제: "번호 단어 뜻 ○". 번호는 장마다 1부터
+  function paperWords(r) { var w = WORDS[r.wordId]; return w ? w.term + " " + w.meaning : (r.prompt || "") + " " + (r.answer || ""); }
+  function paperEntry(r, no, pend) { return no + " " + paperWords(r) + (pend && pend[r.id] ? " ·" : r.result === "correct" ? " ○" : " ✕"); }   // 진행 중 TEST는 채점 전이라 ·
+  var wordW = Object.create(null), paperOf = { M: null, key: "", P: null };
+  /* 홈: 지금 채우는 장을 실제 글자 크기로 크게 보여 주고, 누르면 RECORD에서 펼쳐진 채로 열린다.
    * RECORD: 종이를 누르면 지금 장이 끝까지 펼쳐지고, 그 아래로 앞 장들이 최신 → 1번째 순으로 이어진다. */
   var paperOpen = false;
-  function paperData() {
-    var rs = mine().r.filter(isAttempt), n = rs.length, full = Math.floor(n / PAPER_PER_PAGE);
-    return { rs: rs, n: n, full: full, pages: n / PAPER_PER_PAGE, inPage: n - full * PAPER_PER_PAGE };
+  function paperData() {   // starts[p] = p번째(0부터) 장의 첫 문제
+    // 건너뛴 문제에 "이전"으로 돌아가 답하면 기록 수는 그대로이므로 푼 문제 수와 마지막 문제도 함께 본다
+    var M = mine(), rs = M.r.filter(isAttempt), n = rs.length, key = n + "|" + (n ? rs[n - 1].id : "");
+    if (paperOf.M === M && paperOf.key === key) { paperOf.P.rs = rs; return paperOf.P; }
+    var starts = [0], line = 0, x = 0;   // x = 지금 줄에 적힌 폭
+    function put(ws) {   // 단어 단위로 줄을 바꾸며 적는다
+      for (var k = 0; k < ws.length; k++) {
+        var w = ws[k], nx = x ? x + CH_W[0] + w : w;
+        if (nx > A4_W && x) { line++; nx = w; }
+        if (nx > A4_W) { line += Math.floor(nx / A4_W); nx = nx % A4_W; }
+        x = nx;
+      }
+    }
+    for (var i = 0; i < n; i++) {
+      var r = rs[i], body = WORDS[r.wordId] ? wordW[r.wordId] || (wordW[r.wordId] = tokensW(paperWords(r))) : tokensW(paperWords(r));
+      var first = starts[starts.length - 1];
+      put([textW(String(i - first + 1))]); put(body); put([MARK_W]);
+      if (line >= A4_LINES && i > first) { starts.push(i); line = 0; x = 0; put([textW("1")]); put(body); put([MARK_W]); }
+    }
+    var full = starts.length - 1, part = n ? Math.min(.999, (line + x / A4_W) / A4_LINES) : 0;
+    var P = { rs: rs, n: n, starts: starts, full: full, part: part, pages: full + part, inPage: n - starts[full] };
+    paperOf = { M: M, key: key, P: P }; return P;
   }
+  function pageCount(P, p) { return (p < P.full ? P.starts[p + 1] : P.n) - P.starts[p]; }
   function paperText(P, p) {   // p번째(0부터) 장의 글. 가장 최근 문제는 검은 띠
-    var out = [], end = Math.min(P.n, (p + 1) * PAPER_PER_PAGE), pend = pendingTest();
-    for (var i = p * PAPER_PER_PAGE; i < end; i++) out.push(i === P.n - 1 ? '<b class="newest">' + esc(paperEntry(P.rs[i], i, pend)) + '</b>' : esc(paperEntry(P.rs[i], i, pend)));
+    var out = [], from = P.starts[p], end = from + pageCount(P, p), pend = pendingTest();
+    for (var i = from; i < end; i++) { var t = esc(paperEntry(P.rs[i], i - from + 1, pend)); out.push(i === P.n - 1 ? '<b class="newest">' + t + '</b>' : t); }
     return out.join("  ");
   }
   function paperBlock(where) {
-    var P = paperData(), n = P.n, pages = P.pages, part = pages - P.full;
+    var P = paperData(), n = P.n, pages = P.pages, part = P.part;
     var big = n === 0 ? "0장" : pages < 0.01 ? fmt(n) + "문제" : pages < 10 ? (Math.floor(pages * 100) / 100).toFixed(2) + "장" : (Math.floor(pages * 10) / 10).toFixed(1) + "장";
-    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : !P.inPage ? '<span class="ph">앞 장을 다 채웠습니다. 다음 문제부터 이 장에 적힙니다.</span>' : paperText(P, P.full);
+    var body = n === 0 ? '<span class="ph">첫 문제를 풀면 여기에 첫 줄이 적힙니다.</span>' : paperText(P, P.full);
     var head = "PLUS_ALPHA · RECORD · PAGE " + (P.full + 1) + (P.full ? '<span>앞 ' + fmt(P.full) + '장 다 채움</span>' : "");
-    var foot = n === 0 ? "한 장에 약 650문제" : "이 장 " + (part < 0.01 ? "채우는 중" : Math.floor(part * 100) + "%") + " · 채우려면 " + fmt(PAPER_PER_PAGE - P.inPage) + "문제 남음";
+    var foot = n === 0 ? "자리가 모자라면 다음 장으로 넘어갑니다" : "이 장 " + fmt(P.inPage) + "문제" + (part < 0.01 ? "" : " · " + Math.floor(part * 100) + "% 참");
     var paperSub = '푼 문제를 실제 글자 크기로 A4에 빽빽하게 적으면 이만큼입니다.';
     var top = '<p class="eyebrow">PAPER · A4' + info("PAPER") + '</p><div class="paper-num">' + big + '</div>' +
       '<p class="sub ko-line">' + paperSub + '</p>';
@@ -542,6 +568,7 @@
     t.style.marginTop = "";
     var rs = last ? last.getClientRects() : []; if (!rs.length || sheet.classList.contains("open")) return;   // 화면을 떠난 뒤 늦게 불려도 조용히
     var box = t.getBoundingClientRect(), lh = parseFloat(getComputedStyle(t).lineHeight) || 13;
+    lh = box.height / Math.max(1, Math.round(box.height / lh)) || lh;   // 브라우저가 실제로 쓴 줄 높이(소수점이 잘려 조금 작다). 긴 글에서 윗줄이 잘리지 않게
     var over = rs[rs.length - 1].bottom - box.top - (sheet.querySelector(".a4-fade").offsetTop + 30 - t.offsetTop);   // 아래쪽 어두워지는 곳보다 위에
     if (over > 0) t.style.marginTop = -Math.ceil(over / lh) * lh + "px";
   }
@@ -554,7 +581,7 @@
     watchPaper(cur);
     var P = paperData(), next = P.full - 1;
     function sheetHtml(p) {
-      return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · PAGE ' + (p + 1) + '<span>' + fmt(PAPER_PER_PAGE) + '문제 · 다 채움</span></div>' +
+      return '<div class="a4-live open done"><div class="a4-head">PLUS_ALPHA · RECORD · PAGE ' + (p + 1) + '<span>' + fmt(pageCount(P, p)) + '문제 · 다 채움</span></div>' +
         '<div class="a4-text">' + paperText(P, p) + '</div><div class="a4-foot">PAGE ' + (p + 1) + ' 끝</div></div>';
     }
     function endHtml() { return '<div class="a4-end"><span class="sub">' + (P.full ? '첫 장까지 모두 펼쳤습니다. ' : '') + '총 ' + fmt(P.n) + '문제</span><button type="button" class="btn" data-fold>접기</button></div>'; }
