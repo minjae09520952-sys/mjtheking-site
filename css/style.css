@@ -53,6 +53,8 @@ html:has(.ask-backdrop) { overflow: hidden; scrollbar-gutter: stable; }   /* 창
 
 /* ── Type ─────────────────────────────── */
 .eyebrow { font-family: var(--font-en); font-size: 12px; letter-spacing: .14em; color: var(--sub); text-transform: uppercase; margin: 0 0 calc(var(--u)*2); }
+.eyebrow h1, .eyebrow h2, .map-h h3 { display: inline; font: inherit; letter-spacing: inherit; margin: 0; }   /* 제목 표시일 뿐 모양은 그대로 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* 화면 읽기 프로그램만 읽는 글 */
 .h1 { font-family: var(--font-en); font-weight: 600; font-size: clamp(32px, 6vw, 56px); line-height: 1.1; letter-spacing: -.02em; margin: 0; }
 .h2 { font-size: 20px; font-weight: 600; margin: 0 0 calc(var(--u)*2); }
 .sub { color: var(--sub); font-size: 14px; }
@@ -166,7 +168,7 @@ hr, .rule { border: 0; border-top: 1px solid var(--line); margin: calc(var(--u)*
 .play { min-height: calc(100vh - 80px); display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); }
 .play-head { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--u)*2); }
 .stage { min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: calc(var(--u)*6) 0; }
-.prompt { font-size: min(clamp(40px, 9vw, 64px), var(--fit, 100vw)); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; word-break: keep-all; }
+.prompt { font-size: min(clamp(40px, 9vw, 64px), var(--fit, 100vw)); font-weight: 600; line-height: 1.15; letter-spacing: -.01em; word-break: keep-all; margin: 0; outline: 0; }   /* 제목(h1). 새 문제가 뜰 때 포커스를 받지만 누르는 것이 아니라서 테두리는 그리지 않는다 */
 .prompt.hanja { font-size: clamp(72px, 18vw, 128px); font-weight: 500; }
 .prompt.ko { font-size: clamp(32px, 7vw, 52px); }
 .ask { color: var(--sub); font-size: 14px; margin-top: calc(var(--u)*2); }
@@ -624,10 +626,13 @@ a.mode { display: block; }
 /* PAPER in RECORD: tap to unfold */
 .rec-paper { padding: calc(var(--u)*4) 0 calc(var(--u)*2); }
 .a4-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.a4-tap:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.a4-hint { position: absolute; right: 18px; bottom: 14px; color: #9a9a9a; font-size: 12px; }
+.a4-hint { position: absolute; z-index: 1; right: 18px; bottom: 14px; color: #9a9a9a; font: inherit; font-size: 12px; background: none; border: 0; padding: 0; cursor: pointer; }
+.a4-hint:focus-visible { outline: 2px solid #fff; outline-offset: 6px; }
 .a4-live.open { height: auto; overflow: visible; padding-bottom: 14px; }
-.a4-live.open .a4-fade, .a4-live.open .a4-hint { display: none; }
+.a4-live.open .a4-fade { display: none; }
+.a4-live.open .a4-hint { top: 10px; bottom: auto; z-index: 2; }   /* 머리글보다 위에 */
+.a4-live.open .a4-hint:not(:focus-visible) { width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* 펼친 동안에는 떠 있는 "접기"가 보이므로, 이 단추는 키보드로 왔을 때만 보인다 */
+.a4-live.open .a4-hint:focus-visible { background: #111; color: #fff; padding: 4px 12px; border-radius: 4px; outline: 2px solid #111; outline-offset: 2px; }
 .a4-live.open .a4-foot { position: static; color: #666; border-top: 1px solid #bbb; margin-top: 10px; padding-top: 6px; font-size: 11px; }
 .a4-live.done { margin-top: 12px; }
 /* 지금 채우는 장을 펼치면 적은 만큼만 남지 않고 빈 곳까지 한 장으로 보인다. 넓은 화면은 다 채운 장과 같은 높이, 휴대폰은 A4 비율 */
@@ -692,8 +697,12 @@ html.in-play .site-foot { display: none; }
 .mcell > .mode { width: 100%; height: 100%; }
 .sbcell { position: relative; display: grid; }
 .sbcell > .sb { width: 100%; }
-.info.corner { position: absolute; top: calc(var(--u)*3 + 4px); right: calc(var(--u)*3); margin: 0; }
-.sbcell > .info.corner { top: 8px; right: 10px; }
+.info.corner { position: absolute; top: calc(var(--u)*3 - 6px); right: calc(var(--u)*3 - 10px); margin: 0; width: 35px; height: 35px; border: 0; }   /* 버튼 위에 겹치므로 누르는 칸 자체를 35px로. 동그라미는 그 가운데에 15px로 그린다 */
+.info.corner::before { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 15px; height: 15px; border: 1px solid currentColor; border-radius: 50%; }
+.info.corner::after { content: none; }
+.info.corner:focus-visible { outline: 0; }
+.info.corner:focus-visible::before { outline: 2px solid #fff; outline-offset: 2px; }
+.sbcell > .info.corner { top: -2px; right: 0; }
 .info.on-solid { color: #444; }
 button.info { padding: 0; background: transparent; }
 .home-paper-link { display: block; color: inherit; text-decoration: none; }
@@ -783,7 +792,7 @@ button.info { padding: 0; background: transparent; }
   .kv .k, .stats .k { font-size: 9.5px; }
   .kv .info, .stats .info { width: 13px; height: 13px; margin-left: 3px; }
   .sb b { font-size: 13px; }
-  .sbcell > .info.corner { top: 3px; right: 3px; }
+  .sbcell > .info.corner { top: -7px; right: -7px; }
   .menu a { grid-template-columns: 28px 1fr; }
   .menu .d { grid-column: 2; }
   .play-head .mono-id { font-size: 13px; }
