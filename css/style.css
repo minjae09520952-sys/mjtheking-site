@@ -378,7 +378,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 
 /* ── RECORD 강화 ───────────────────────── */
 .rec-hero { padding-bottom: calc(var(--u)*4); border-bottom: 1px solid var(--line); }
-.rec-hero .big-num { font-size: clamp(64px, 18vw, 112px); }
+.rec-hero .big-num { font-size: clamp(64px, 18vw, 112px); margin-bottom: .1em; }   /* 1,000부터 쉼표 끝이 아래 글자에 닿지 않게 */
 .rec-sub { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: calc(var(--u)*4); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .rec-sub > div { padding: calc(var(--u)*2) 0; }
 .rec-sub > div + div { border-left: 1px solid var(--line); padding-left: calc(var(--u)*2); }
