@@ -962,6 +962,7 @@
     var ae = document.activeElement;
     if (!ae || ae === document.body || !app.contains(ae) || (ae.id !== "q-t" && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(ae.tagName))) app.focus({ preventScroll: true });
     document.title = pageTitle(h);
+    tickSoon();
   }
   window.addEventListener("hashchange", route);
   /* 홈 화면 앱이나 켜 둔 탭은 며칠씩 그대로 남아 있다. 다시 볼 때
@@ -984,14 +985,20 @@
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("focus", wake);
   /* 화면을 켜 둔 채 자정을 넘기거나 복습할 때가 되면 그때 한 번 다시 그린다. 글을 입력하거나 설명을 읽는 중이면 1분 뒤에 다시 본다.
-   * 가려져 있는 탭은 다시 볼 때 위의 wake가 처리한다. */
-  (function tick() {
+   * 가려져 있는 탭은 다시 볼 때 위의 wake가 처리한다.
+   * 다음에 볼 시각은 화면을 그릴 때마다 다시 정한다(처음 열 때는 기록을 읽기 전이고, 그 뒤로 기록이 늘어나므로). */
+  var tickT = null;
+  function tickSoon() { clearTimeout(tickT); tickT = setTimeout(planTick, 500); }
+  function tick() {
     if (!infoPop && !/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) wake();
+    planTick();
+  }
+  function planTick() {
     var n = new Date(), now = n.getTime(), next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).getTime(), due = nextDue(Math.min(drawnAt || now, now));
     if (due && due < next) next = Math.max(due, now);
     var late = drawnDay && (drawnDay !== dayKey(n) || next <= now);   // 때가 됐는데 아직 못 그렸으면
-    setTimeout(tick, late ? (document.visibilityState === "visible" ? 60000 : 600000) : next - now + 500);
-  })();
+    clearTimeout(tickT); tickT = setTimeout(tick, late ? (document.visibilityState === "visible" ? 60000 : 600000) : next - now + 500);
+  }
   // B28: 화면마다 탭 제목 (방문 기록에서도 구별되도록)
   function pageTitle(h) {
     var T = {
@@ -2180,7 +2187,10 @@
         onConfirm: function () {
           setTimeout(function () {
             ask({ lines: ["정말 탈퇴할까요?"], note: "탈퇴하면 기록을 되살릴 수 없습니다.", confirm: "탈퇴하기", danger: true,
-              onConfirm: function () { deleteMyAccount(true); } });
+              onConfirm: function () {
+                var b = $("#delete-account"); if (b) { b.disabled = true; b.textContent = "탈퇴하는 중…"; }
+                deleteMyAccount(true).then(function (ok) { if (!ok && b) { b.disabled = false; b.textContent = "회원 탈퇴"; } });
+              } });
           }, 0);
         } });
     };
@@ -2228,12 +2238,16 @@
     });
   }
 
+  // 서버에 닿지 못한 오류인지 (크롬 "Failed to fetch", 파이어폭스 "NetworkError…", 사파리 "Load failed")
+  function offline(e) { return navigator.onLine === false || /Failed to fetch|NetworkError|Load failed|network/i.test(String((e && e.message) || e || "")); }
   /* 회원 탈퇴: 서버 함수 delete_my_account (supabase/schema.sql 8번)로 본인 계정을 지운다.
-   * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. 돌려주는 값 = 지웠는지 */
+   * 서버에서 계정이 지워지면 기록·세션도 함께 지워진다. 이 기기에 있는 이 계정 기록과 진행 중 세션도 지운다. 돌려주는 값 = 지웠는지
+   * 서버에서 지우지 못했으면: 계정 화면(loud)에서는 로그인한 채로 두고 다시 해 보게 한다. 동의 화면에서는 로그아웃하고, 보통 로그아웃처럼 이 계정 기록을 이 기기에서 지운다 */
   function deleteMyAccount(loud) {
     var id = authUser && authUser.id; if (!id || !sb) return Promise.resolve();
     return (syncRun || Promise.resolve()).then(function () { return sb.rpc("delete_my_account"); }).then(function (r) {   // 돌고 있는 동기화가 끝난 뒤에
       if (r.error) throw r.error;
+    }).then(function () {
       var goneR = state.records.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
       var goneS = state.sessions.filter(function (x) { return x.uid === id; }).map(function (x) { return x.id; });
       state.records = state.records.filter(function (x) { return x.uid !== id; });
@@ -2243,13 +2257,17 @@
       delete state.activeAll[id]; ownVer++;
       var all = load("sync", {}); delete all[id]; save("sync", all);
       return flushIdb().then(function () { return Promise.all([idbDel("records", goneR), idbDel("sessions", goneS)]); })
+        .catch(function () {})   // 계정은 이미 지워졌다. 기기 쪽 정리가 어긋나도 탈퇴 실패로 알리지 않는다
         .then(function () { persist(); return signOutHere(); })
         .then(function () { if (loud) { toast("탈퇴했습니다.\n계정과 기록을 모두 지웠습니다."); go("#/", true); } return true; });
-    }).catch(function (e) {
-      // 서버 함수가 아직 없거나 실패: 로그아웃만 하고 운영자에게 요청하도록 안내
-      return signOutHere().then(function () {
-        toast("탈퇴를 처리하지 못했습니다.\n" + (CFG.operatorEmail || "운영자") + "로 탈퇴를 요청해 주세요.");
-        if (loud) go("#/", true);
+    }, function (e) {
+      var net = offline(e), mail = CFG.operatorEmail || "운영자";
+      if (loud) {
+        toast("탈퇴하지 못했습니다.\n" + (net ? "인터넷 연결을 확인한 뒤 다시 시도해 주세요." : "잠시 뒤 다시 시도해 주세요.\n안 되면 " + mail + "로 요청해 주세요."));
+        return false;
+      }
+      return forgetAccountHere(id).then(signOutHere).then(function () {
+        toast("로그아웃했지만 계정은 지우지 못했습니다.\n" + (net ? "인터넷 연결을 확인하고 다시 로그인해서 지우거나,\n" : "") + mail + "로 삭제를 요청해 주세요.");
         return false;
       });
     });
@@ -2325,7 +2343,7 @@
   function syncErr(e) {
     var m = (e && (e.message || e.msg)) || String(e || "");
     if (/does not exist|Could not find the table|PGRST205|42P01/i.test(m)) return "서버가 아직 준비되지 않았습니다. 운영자에게 알려 주세요.";
-    if (/Failed to fetch|NetworkError|network/i.test(m)) return "인터넷 연결을 확인해 주세요.";
+    if (offline(e)) return "인터넷 연결을 확인해 주세요.";
     if (/PA_LIMIT_RATE/.test(m)) return "한 시간에 올릴 수 있는 양을 넘었습니다. 잠시 뒤 자동으로 이어서 올립니다.";
     if (/PA_LIMIT_TOTAL/.test(m)) return "계정에 저장할 수 있는 기록 수를 넘었습니다. 운영자에게 문의해 주세요.";
     if (/check constraint|violates/i.test(m)) return "형식이 맞지 않는 기록이 있어 올리지 못했습니다.";

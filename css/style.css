@@ -798,3 +798,6 @@ button.info { padding: 0; background: transparent; }
   .play-head .mono-id { font-size: 13px; }
   .qno b { font-size: 18px; }
 }
+/* 404.html: 보안 규칙(CSP)이 style="…"를 막으므로 여기에 적는다 */
+.nf .sub { margin-top: 12px; }
+.nf .btn-row { margin-top: 24px; }
