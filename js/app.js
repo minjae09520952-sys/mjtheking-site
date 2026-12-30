@@ -737,10 +737,12 @@
     // 자정 기준. 날짜로 계산해야 서머타임이 있는 곳에서도 하루가 어긋나지 않는다
     var D = new Date(), day = function (n) { return new Date(D.getFullYear(), D.getMonth(), D.getDate() + n).getTime(); };
     var startToday = day(0), startTomorrow = day(1), endTomorrow = day(2), endWeek = day(8);
+    // 끝도 본다: 기기 시계가 앞서 있던 때의 기록은 시각이 내일 이후라서, 시작만 보면 그날까지 매일 "오늘 한 것"이 된다
+    var today = function (t) { return t >= startToday && t < startTomorrow; };
     Object.keys(st).forEach(function (id) {
       var set = WORD_SET[id]; if (!set || set.subject !== subject || (setId && set.id !== setId)) return;
       var w = st[id]; boxes[w.box]++;
-      if (w.due <= now) due.push({ id: id, due: w.due, box: w.box, skipped: w.skip >= startToday && w.skip > w.ans ? 1 : 0, recalled: w.rc >= startToday && w.rc >= w.due ? 1 : 0 });
+      if (w.due <= now) due.push({ id: id, due: w.due, box: w.box, skipped: today(w.skip) && w.skip > w.ans ? 1 : 0, recalled: today(w.rc) && w.rc >= w.due ? 1 : 0 });
       else if (w.due < startTomorrow) later++;   // 어젯밤 늦게 푼 것: 오늘 안에 나온다
       else if (w.due < endTomorrow) tomorrow++;
       if (w.due > now && w.due < endWeek) week++;
@@ -751,7 +753,7 @@
     // 풀고 있는 TEST의 답은 끝난 뒤에 센다(남은 복습에도 아직 들어 있으므로 여기서 세면 두 번 셈)
     var done = 0, pend = pendingTest();
     if (!setId) mine().r.forEach(function (r) {
-      if (r.source === "REVIEW" && r.mode === "TEST" && isAttempt(r) && !pend[r.id] && Date.parse(r.at) >= startToday && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
+      if (r.source === "REVIEW" && r.mode === "TEST" && isAttempt(r) && !pend[r.id] && today(Date.parse(r.at)) && WORD_SET[r.wordId] && WORD_SET[r.wordId].subject === subject) done++;
     });
     var goal = setId ? due.length : Math.min(REVIEW_DAILY, done + due.length);
     var left = setId ? due.length : Math.max(0, goal - done);
