@@ -107,12 +107,20 @@
     eachActive(st, function (o, k, x) { actRaw[o + "|" + k] = JSON.stringify(x); });
     eachActive(mineNow, function (o, k, x) { actBase[o + "|" + k] = JSON.stringify(x); });
   }
-  // 풀고 있는 세션을 다른 탭이 이어 풀었거나 버렸거나 끝냈는지
+  // 풀고 있는 세션을 다른 탭이 이어 풀었거나 버렸거나 끝냈는지.
+  // 본 시간(spent)만 다르면 다른 탭이 보다가 나간 것뿐이므로 이어 푼 것으로 치지 않고, 더 긴 시간을 합쳐 둔다
+  function sansSpent(raw) { if (raw === undefined) return raw; var x = JSON.parse(raw); if (x && typeof x === "object") delete x.spent; return JSON.stringify(x); }
   function movedElsewhere(s) {
     if (!storageOk) return false;
     var st = load("active2", null); if (!st || typeof st !== "object") return false;
     var o = ownerKey(), k = s.review ? reviewKey(s.review.subject, s.review.setId) : s.setId, x = st[o] && st[o][k];
-    return state.active[k] !== s || (x === undefined ? undefined : JSON.stringify(x)) !== actRaw[o + "|" + k];
+    if (state.active[k] !== s) return true;
+    var raw = x === undefined ? undefined : JSON.stringify(x), was = actRaw[o + "|" + k];
+    if (raw === was) return false;
+    if (sansSpent(raw) !== sansSpent(was)) return true;
+    var sp = x.spent && typeof x.spent === "object" ? x.spent : {}; s.spent = s.spent || {};
+    Object.keys(sp).forEach(function (i) { if (+sp[i] > (+s.spent[i] || 0) && +sp[i] <= 864e5) s.spent[i] = +sp[i]; });
+    return false;
   }
   // 새로고침해도 이어 풀 세션. 탭마다 따로 기억한다
   function savePlaying(k) { try { if (k) sessionStorage.setItem(NS + "playing", k); else sessionStorage.removeItem(NS + "playing"); } catch (e) {} }
@@ -1256,7 +1264,7 @@
       };
     });
     if (act) {
-      $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
+      $("#resume").onclick = function () { resumeSession(id, function () { viewSet(id); }); };
       $("#discard").onclick = function () { askDiscard(act, function () { delete state.active[id]; persist(); viewSet(id); }); };
     }
   }
@@ -1391,6 +1399,13 @@
     savePlaying(null);
   }
 
+  // 이어 풀기: 이 화면을 연 뒤 다른 탭이 바꾼 것(본 시간, 정답을 본 것, 더 푼 것)을 먼저 받아 온다
+  function resumeSession(key, redraw) {
+    if (storageOk) saveActive();
+    var s = state.active[key];
+    if (!s) { toast("다른 탭에서 끝냈거나 버린 세션입니다."); redraw(); reloadFromStore(true); return; }
+    state.ui.play = s; go("#/play");
+  }
   function viewPlay() {
     var s = state.ui.play;
     if (!s) { var k = loadPlaying(); if (k && state.active[k]) s = state.ui.play = state.active[k]; }   // 새로고침해도 이어서
@@ -1784,7 +1799,7 @@
       b.onclick = function () { var m = b.dataset.rmode; confirmActive(key, m + " 복습", function () { startReview(subject, setId, m, ids); }); };
     });
     if (act) {
-      $("#resume").onclick = function () { state.ui.play = act; go("#/play"); };
+      $("#resume").onclick = function () { resumeSession(key, function () { viewReview(subject, setId); }); };
       $("#discard").onclick = function () { askDiscard(act, function () { delete state.active[key]; persist(); viewReview(subject, setId); }); };
     }
   }
